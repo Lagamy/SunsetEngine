@@ -681,6 +681,8 @@ Editor::Clipboard Editor::snapshotOf(PoolId entityId_)
 	else if(levelId != UninitializedPoolId || rEntity.hubWorldOwned)
 	{
 		copy.isPlain = true;
+		copy.hasSky = rEntity.skyId != UninitializedPoolId;
+		if(copy.hasSky) copy.skyEnabled = Globals::Game::skies[rEntity.skyId].enabled;
 		copy.entity = keptEntityOf(rEntity, rEntity.hubWorldOwned ? nullptr : &getLevel(levelId));
 	}
 	else
@@ -764,7 +766,8 @@ PoolId Editor::spawnFrom(const Clipboard& rCopy_, const glm::vec3& rPosition_, P
 	if(levelId == UninitializedPoolId && !rCopy_.hubWorld) return UninitializedPoolId;
 	if(rCopy_.isPlain)
 	{
-		PoolId id = addEntity(rCopy_.name.c_str(), rPosition_);
+		PoolId id = rCopy_.hasSky ? addSky(rCopy_.name.c_str(), rPosition_) : addEntity(rCopy_.name.c_str(), rPosition_);
+		if(rCopy_.hasSky) Globals::Game::skies[getEntity(id).skyId].enabled = rCopy_.skyEnabled;
 		this->adoptEntity(id, rCopy_.hubWorld, levelId);
 		KeptEntity kept = rCopy_.entity;
 		kept.position = rPosition_;

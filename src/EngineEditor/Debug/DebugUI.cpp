@@ -205,8 +205,6 @@ void DebugUI::draw(Editor& rEditor_)
 			{
 				Loading::NewLevelFile level;
 				level.name = this->newName;
-				level.engine = "gltf";
-				level.shader = "GLTF";
 				level.model = this->newModel;
 				level.collisions = this->newCollisions;
 				rEditor_.newLevel(level);
@@ -250,11 +248,11 @@ void DebugUI::draw(Editor& rEditor_)
 		if(!rEditor_.active && ImGui::Button("Stop (back to the editor)")) rEditor_.setPlaying(false);
 		if(ImGui::BeginTabBar("DebugTabs"))
 		{
-			/* The game being played: the ring count (the player's movement is a placeholder script, Scripts/sadx/player.lua). */
+			/* The game being played: the game's own rows (drawGameDebugOptions) and the engine's counters and settings. */
 			if(ImGui::BeginTabItem("Game"))
 			{
-				ImGui::Text("Rings: %d", Globals::Game::rings);
-				ImGui::Text("Editor: W A S D, Space, Ctrl fly the editor camera. Play controls the player (Space jumps) with the gameplay camera, which follows him; Tab opens and closes this menu while playing (placeholder controls).");
+				drawGameDebugOptions();
+				ImGui::Text("Editor: W A S D, Space, Ctrl fly the editor camera. Play controls the player (Space jumps) with the gameplay camera, which follows the player; Tab opens and closes this menu while playing (placeholder controls).");
 				ImGui::Text("FPS: %.0f", Globals::App::fps);
 				ImGui::Text("Entities: %u static (%u kept by the last query), %u dynamic, %u active", static_cast<uint32_t>(Globals::Game::spatialIndex.items.size()), Globals::Game::spatialIndex.lastVisibleStatic, static_cast<uint32_t>(Globals::Game::spatialIndex.dynamicEntities.size()), static_cast<uint32_t>(Globals::Game::spatialIndex.activeEntities.size()));
 				if(ImGui::Checkbox("VSync", &Globals::App::vsync)) glfwSwapInterval(Globals::App::vsync ? 1 : 0);

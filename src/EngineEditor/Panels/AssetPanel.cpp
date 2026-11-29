@@ -84,18 +84,6 @@ std::string lowerCase(std::string text_)
 	return text_;
 }
 
-/* The name an asset is matched by between the catalog and an entity's disc mesh / texture (ASCII lower case, hypothesis that the names agree): SADX models "<rel>@0x<offset>" (spaces dropped), SADX textures their file name, Shadow ones the entry name after " > " without ".dff" / ".txd". */
-std::string matchKey(int game_, int kind_, std::string name_)
-{
-	size_t arrow = name_.find(" > ");
-	if(game_ == 1 && arrow != std::string::npos) name_ = name_.substr(arrow + 3);
-	if(game_ == 0 && kind_ == 0) name_.erase(std::remove(name_.begin(), name_.end(), ' '), name_.end());
-	if(game_ == 0 && kind_ == 1) name_ = std::filesystem::path(name_).filename().generic_string();
-	for(char& rChar : name_) rChar = static_cast<char>(std::tolower(static_cast<unsigned char>(rChar)));
-	if(game_ == 1 && name_.size() > 4 && (name_.ends_with(".dff") || name_.ends_with(".txd"))) name_.resize(name_.size() - 4);
-	return name_;
-}
-
 /* The text broken into two lines of at most the width (the break is wherever the first line is full), with ".." at the end of the second if it was cut. A short text still gets two lines, so the tiles of a row stay aligned. */
 std::string fitText(const std::string& text_, float width_)
 {
@@ -110,13 +98,6 @@ std::string fitText(const std::string& text_, float width_)
 		second += "..";
 	}
 	return first + "\n" + second;
-}
-
-/* The name a disc texture tile's set goes by in a "TEXTURE" payload and in discTextureTiles: a SADX .GVM's path, a Shadow .TXD's entry name (the part after " > " of the source). */
-std::string discSetOf(int game_, const std::string& rSource_)
-{
-	size_t arrow = rSource_.find(" > ");
-	return game_ == 1 && arrow != std::string::npos ? rSource_.substr(arrow + 3) : rSource_;
 }
 
 /* The contents of a drag's floating preview: the tile's picture (when it has one; flipped like the tile's) over the name. */
@@ -195,9 +176,9 @@ void AssetPanel::refreshLevel()
 		if(game < 0 || rEntity.instanceId == UninitializedPoolId) return;
 		try
 		{
-			rUsed_.meshes[game].insert(matchKey(game, Model, rEntity.discMesh()));
+			rUsed_.meshes[game].insert(assetMatchKey(game, Model, rEntity.discMesh()));
 			std::string texture = rEntity.discTexture();
-			if(!texture.empty()) rUsed_.textures[game].insert(matchKey(game, Texture, texture));
+			if(!texture.empty()) rUsed_.textures[game].insert(assetMatchKey(game, Texture, texture));
 		}
 		catch(const std::exception&)
 		{
@@ -231,7 +212,7 @@ void AssetPanel::refreshLevel()
 					auto has = [&](const Used& rUsed_)
 					{
 						if(kind == Script) return rUsed_.scripts.contains(lowerCase(rAsset.source));
-						return (kind == Model ? rUsed_.meshes : rUsed_.textures)[game].contains(matchKey(game, kind, rAsset.source));
+						return (kind == Model ? rUsed_.meshes : rUsed_.textures)[game].contains(assetMatchKey(game, kind, rAsset.source));
 					};
 					rAsset.spawned = has(spawned);
 					rAsset.inLevel = rAsset.spawned || has(level);
@@ -343,13 +324,35 @@ void AssetPanel::reloadScripts()
 	this->setTiles.clear();
 }
 
-/* A name that becomes a file or folder name: no path separators, not "." / "..". */
+/* A name that becomes a file or folder name: no path separators and no quote (it goes into a new script's text, behaviourTemplate), not "." / "..". */
 static bool usableScriptName(const std::string& rName_)
 {
-	return !rName_.empty() && rName_.find_first_of("/\\") == std::string::npos && rName_ != "." && rName_ != "..";
+	return !rName_.empty() && rName_.find_first_of("/\\\"") == std::string::npos && rName_ != "." && rName_ != "..";
 }
 
-/* Both copies are made, so the Assets one (what runs and what the panel lists) and the source one (what stays) agree; nothing is loaded by the game before the next start (Scripting::loadExternalScripts), and a new file is not read at all unless main.lua includes it or it is in Entity/ or BoundArea/. */
+/* What a new External Lua file starts with: a behaviour named by the file's path without .lua ("Entity/Spin"), with its fields and functions to fill in (see sf.behavior). */
+static std::string behaviourTemplate(const std::string& rName_)
+{
+	return "local behaviour = sf.behavior(\"" + rName_ + "\")\n\n"
+		"--[[ Fields shown in the Inspector (type: number, bool, string, vec3, entity, prefab, level; external = set per entity):\n"
+		"sf.fields(behaviour, {\n"
+		"	speed = {type = \"number\", default = 1.0, external = true},\n"
+		"})\n"
+		"]]\n\n"
+		"sf.functions(behaviour, {\n"
+		"	-- Once per entity, before its first onUpdate.\n"
+		"	onStart = function(entity)\n"
+		"	end,\n"
+		"	-- Once per tick for an entity with this behaviour.\n"
+		"	onUpdate = function(entity)\n"
+		"	end,\n"
+		"	-- Before the entity is removed: sf.destroy, or its level unloaded or reset.\n"
+		"	onDestroy = function(entity)\n"
+		"	end,\n"
+		"})\n";
+}
+
+/* Both copies are made, so the Assets one (what runs and what the panel lists) and the source one (what stays) agree; nothing is loaded by the game before the next start (Scripting::loadExternalScripts), and a new External file is loaded at once (a behaviour: see behaviourTemplate); on later starts it is read only if main.lua includes it or it is in Entity/ or BoundArea/. */
 void AssetPanel::createScript(bool folder_)
 {
 	namespace fs = std::filesystem;
@@ -375,7 +378,12 @@ void AssetPanel::createScript(bool folder_)
 		else
 		{
 			fs::create_directories(rPath.parent_path(), error);
-			if(!error) std::ofstream(rPath).put('\n');
+			if(!error)
+			{
+				std::ofstream file(rPath);
+				if(this->dialogGame == Global) file << behaviourTemplate(fs::path(relative).replace_extension("").generic_string());
+				else file.put('\n');
+			}
 		}
 		if(error)
 		{
@@ -384,6 +392,9 @@ void AssetPanel::createScript(bool folder_)
 		}
 	}
 	this->scriptMessage = "Created " + relative.generic_string();
+
+	/* A new External script is loaded at once, so its behaviour is listed under the file without a restart. */
+	if(!folder_ && this->dialogGame == Global) Scripting::loadFile(relative.generic_string().c_str(), Scripting::ExternalScriptsRoot);
 	this->reloadScripts();
 }
 
@@ -692,7 +703,7 @@ void AssetPanel::drawTiles(int game_, int kind_, int group_, const std::vector<i
 				/* A double click on a disc texture tile (a whole set) opens the set, to drag its textures one by one (drawTextureSet). */
 				if(kind_ == Texture && game_ < Global && !this->searching && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
 				{
-					this->textureSet = discSetOf(game_, rList[i].source);
+					this->textureSet = assetTextureSet(game_, rList[i].source);
 					this->setTiles = discTextureTiles ? discTextureTiles(this->textureSet) : std::vector<DiscTextureTile>();
 				}
 				/* A script tile's menu: open it with the chosen application, or ask to delete it (the dialog is drawn by drawScriptDialogs). */
@@ -714,24 +725,18 @@ void AssetPanel::drawTiles(int game_, int kind_, int group_, const std::vector<i
 					dragPreview(texture, false, rList[i].name);
 					ImGui::EndDragDropSource();
 				}
-				/* A texture tile can be dropped on the inspector's Texture tab: "external" or "disc", a tab, then the name (an external texture's; a SADX .GVM's path; a Shadow .TXD's entry name, the part after " > " of the source), with the '\0'. */
+				/* A texture tile can be dropped on the inspector's Texture tab: "external" or "disc", a tab, then the name (an external texture's; a disc one's set, assetTextureSet), with the '\0'. */
 				else if(kind_ == Texture && ImGui::BeginDragDropSource())
 				{
-					std::string payload = game_ >= Global ? "external\t" + rList[i].name : "disc\t" + discSetOf(game_, rList[i].source);
+					std::string payload = game_ >= Global ? "external\t" + rList[i].name : "disc\t" + assetTextureSet(game_, rList[i].source);
 					ImGui::SetDragDropPayload("TEXTURE", payload.c_str(), payload.size() + 1);
 					dragPreview(texture, false, rList[i].name);
 					ImGui::EndDragDropSource();
 				}
-				/* A model tile can be dropped on the inspector's Mesh tab: "external" or "disc", a tab, then the name (an external model's; a SADX model's "<rel>@0x<offset in hex>", the name of its SAMesh, made from the source "<rel> @ 0x<offset>"; a Shadow .DFF's entry name, the part after " > "), with the '\0'. A land table has no mesh to give: it drags nothing. */
-				else if(kind_ == Model && (game_ >= Global || rList[i].source.find("land table") == std::string::npos) && ImGui::BeginDragDropSource())
+				/* A model tile can be dropped on the inspector's Mesh tab: "external" or "disc", a tab, then the name (an external model's; a disc one's as assetMeshName makes it from the source; one with no such name drags nothing), with the '\0'. */
+				else if(kind_ == Model && (game_ >= Global || !assetMeshName(game_, rList[i].source).empty()) && ImGui::BeginDragDropSource())
 				{
-					std::string payload;
-					size_t at = rList[i].source.find(" @ 0x");
-					size_t arrow = rList[i].source.find(" > ");
-					if(game_ >= Global) payload = "external\t" + rList[i].name;
-					else if(game_ == 0 && at != std::string::npos) payload = std::format("disc\t{}@0x{:X}", rList[i].source.substr(0, at), std::stoul(rList[i].source.substr(at + 5), nullptr, 16));
-					else if(game_ == 1 && arrow != std::string::npos) payload = "disc\t" + rList[i].source.substr(arrow + 3);
-					else payload = "disc\t" + rList[i].source;
+					std::string payload = game_ >= Global ? "external\t" + rList[i].name : "disc\t" + assetMeshName(game_, rList[i].source);
 					ImGui::SetDragDropPayload("MESH", payload.c_str(), payload.size() + 1);
 					dragPreview(texture, kind_ == Model, rList[i].name);
 					ImGui::EndDragDropSource();
@@ -773,9 +778,40 @@ void AssetPanel::setModelRenderer(PrefabThumbnails* pRenderer_)
 	this->thumbnails.setModelRenderer(pRenderer_);
 }
 
+/*
+Hot reload of External scripts: about once a second, a .lua file of the source tree (the copy an external editor opens, openScript) that is newer than its Assets copy is copied over it and run again (Scripting::loadFile), so a changed
+changed functions, fields or a new behaviour show at once. Only the files that changed are read. A file that registers things at load (sf.onTouch, sf.include) registers them again.
+*/
+void AssetPanel::watchScripts()
+{
+	namespace fs = std::filesystem;
+	double now = ImGui::GetCurrentContext() != nullptr ? ImGui::GetTime() : 0.0;
+	if(now - this->scriptWatchTime < 1.0) return;
+	this->scriptWatchTime = now;
+	fs::path sourceRoot = sourceScriptRoot(ScopeNav::Global);
+	fs::path buildRoot = buildScriptRoot(ScopeNav::Global);
+	std::error_code error;
+	bool changed = false;
+	for(fs::recursive_directory_iterator it(sourceRoot, error), end; !error && it != end; it.increment(error))
+	{
+		if(!it->is_regular_file() || it->path().extension() != ".lua") continue;
+		fs::path relative = fs::relative(it->path(), sourceRoot);
+		fs::path build = buildRoot / relative;
+		std::error_code timeError;
+		if(fs::exists(build, timeError) && fs::last_write_time(build, timeError) >= fs::last_write_time(it->path(), timeError)) continue;
+		fs::create_directories(build.parent_path(), timeError);
+		fs::copy_file(it->path(), build, fs::copy_options::overwrite_existing, timeError);
+		if(timeError) continue;
+		Scripting::loadFile(relative.generic_string().c_str(), Scripting::ExternalScriptsRoot);
+		changed = true;
+	}
+	if(changed) this->reloadScripts();
+}
+
 void AssetPanel::beginFrame()
 {
 	this->thumbnails.beginFrame();
+	this->watchScripts();
 }
 
 void AssetPanel::endFrame()
@@ -844,7 +880,7 @@ void AssetPanel::drawBehaviours()
 	}
 	if(names.empty() && touchNames.empty())
 	{
-		ImGui::TextUnformatted("No behaviour (sf.behavior) or onTouch function (sf.onTouch) registered by this file: it may be loaded by another script, or not be loaded at all.");
+		ImGui::TextUnformatted("No behaviour (sf.behavior) or onTouch function (sf.onTouch) in this file: it may be loaded by another script, or not be loaded at all.");
 		return;
 	}
 	std::sort(names.begin(), names.end());

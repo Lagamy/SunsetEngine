@@ -7,7 +7,6 @@
 #include "Editor.h"
 #include <algorithm>
 #include <chrono>
-#include <utility>
 #include <vector>
 
 static bool behaviorTypeExists(PoolId behaviorId_)
@@ -33,8 +32,30 @@ void GameplaySystem::update(float frameDeltaTime_)
 }
 
 /*
-Removes every entity in Globals::Game::markedForDestroy (Entity::markForDestroy; one that was marked twice or is already gone is skipped) and empties the pool. Entity::destroy releases the entity's
-instance, collision, physics and behaviour record as the pool removes it.
+Calls the onDestroy of every script behaviour on the entity, once each even if stacked. The list is copied first, since an onDestroy may change the behaviours; it cannot remove entities at once
+(Scripting::callDestroy).
+*/
+static void callEntityDestroys(PoolId entityId_)
+{
+	if(!entityExists(entityId_)) return;
+	PoolId setId = getEntity(entityId_).behaviorSetId;
+	if(setId == UninitializedPoolId) return;
+	std::vector<PoolId> ids = Globals::Game::entityBehaviors[setId].behaviorIds;
+	for(size_t i = 0; i < ids.size(); i++)
+	{
+		if(std::find(ids.begin(), ids.begin() + i, ids[i]) != ids.begin() + i || !behaviorTypeExists(ids[i])) continue;
+		Scripting::callDestroy(entityId_, ids[i]);
+	}
+}
+
+void GameplaySystem::callDestroys(std::vector<PoolId> entityIds_)
+{
+	for(PoolId entityId : entityIds_) callEntityDestroys(entityId);
+}
+
+/*
+Removes every entity in Globals::Game::markedForDestroy (Entity::markForDestroy; one that was marked twice or is already gone is skipped) and empties the pool. Each one's behaviours get their onDestroy first,
+except in the editor; an entity an onDestroy marks goes at the next call. Entity::destroy releases the entity's instance, collision, physics and behaviour record as the pool removes it.
 */
 void GameplaySystem::destroyedCleanUp()
 {
@@ -46,6 +67,7 @@ void GameplaySystem::destroyedCleanUp()
 	Globals::Game::markedForDestroy.clear();
 	for(PoolId entityId : marked)
 	{
+		if(!editorActive()) callEntityDestroys(entityId);
 		if(entityExists(entityId)) Globals::Game::entities.remove(entityId);
 	}
 }
@@ -95,24 +117,23 @@ void GameplaySystem::tick()
 		return;
 	}
 
-	std::vector<std::pair<PoolId, std::vector<PoolId>>> sets;
+	/* Copies of the records (a behaviour may change them). */
+	std::vector<EntityBehaviorSet> sets;
 	for(uint32_t i = 0; i < Globals::Game::entityBehaviors.objects.size(); i++)
 	{
-		if(!Globals::Game::entityBehaviors.alive[i]) continue;
-		const EntityBehaviorSet& rSet = Globals::Game::entityBehaviors.objects[i];
-		sets.emplace_back(rSet.entityId, rSet.behaviorIds);
+		if(Globals::Game::entityBehaviors.alive[i]) sets.push_back(Globals::Game::entityBehaviors.objects[i]);
 	}
 
-	for(const auto& rSet : sets)
+	for(const EntityBehaviorSet& rSet : sets)
 	{
-		if(!entityExists(rSet.first) || !getEntity(rSet.first).active) continue;
-		for(PoolId behaviorId : rSet.second)
+		if(!entityExists(rSet.entityId) || !getEntity(rSet.entityId).active) continue;
+		for(PoolId behaviorId : rSet.behaviorIds)
 		{
-			if(!entityExists(rSet.first)) break;
+			if(!entityExists(rSet.entityId)) break;
 			if(!behaviorTypeExists(behaviorId)) continue;
 			const EntityBehavior& rBehavior = Globals::Game::entityBehaviorTypes[behaviorId];
-			if(rBehavior.pBehave != nullptr) rBehavior.pBehave(rSet.first);
-			else if(rBehavior.scriptFunction != 0) Scripting::callBehavior(rBehavior.scriptFunction, rSet.first, behaviorId);
+			if(rBehavior.pBehave != nullptr) rBehavior.pBehave(rSet.entityId);
+			else Scripting::callBehavior(rSet.entityId, behaviorId);
 		}
 	}
 

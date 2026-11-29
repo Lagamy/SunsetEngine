@@ -9,11 +9,12 @@
 
 namespace Graphics 
 {
-/* Most skin matrices one draw can use: the size of the shared bone buffer (SSBO, binding 1, Shaders/STH2005). */
-constexpr uint32_t MaxSkinBones = 256;
+/* The rotation that turns a node to face the camera being drawn for (the transpose of the view's rotation); Renderer sets it before it draws a camera's entities. */
+inline glm::mat3 cameraFacing = glm::mat3(1.0f);
 
 struct Renderer { 
-	GLuint boneBuffer;
+	/* Empty vertex array the sky's bufferless triangle is drawn with (a core profile needs one bound). */
+	GLuint skyVAO = 0;
 
 	// Main Graphics Objects init
 	Renderer() = default; 
@@ -29,5 +30,7 @@ struct Renderer {
 	*/
 	void runAll(Camera* pEditorCamera_ = nullptr);
 	void destroy();
+	/* Draws the sky (Shaders/Sky) over the whole view with the bound camera's rotation, first in a view, behind everything: no depth test or write, no culling. */
+	void drawSky();
 }; 
 }

@@ -455,6 +455,26 @@ std::string sourcePrefabFile(const std::string& rRoot_, const std::string& rLeve
 	return rRoot_ + rLevel_ + "/SourceGamePrefabs/" + rPoolName_ + "/prefab.json";
 }
 
+/* The names of a behaviour list, for a level file. */
+nlohmann::ordered_json behaviorNames(const std::vector<PoolId>& rIds_)
+{
+	nlohmann::ordered_json names = nlohmann::ordered_json::array();
+	for(PoolId behaviorId : rIds_) names.push_back(Globals::Game::entityBehaviorTypes.names[behaviorId.id]);
+	return names;
+}
+
+/* The behaviours a list of names in a level file stands for, in order; a name no script registers is reported on stderr and skipped (findBehavior). */
+std::vector<PoolId> readBehaviors(const Json& rNames_, const std::string& name_)
+{
+	std::vector<PoolId> ids;
+	for(const Json& rName : rNames_)
+	{
+		PoolId behaviorId = findBehavior(rName.get<std::string>(), name_);
+		if(behaviorId != UninitializedPoolId) ids.push_back(behaviorId);
+	}
+	return ids;
+}
+
 /* The properties an "added" entry (and a HubWorld entity's "state") gives an entity beyond its prefab and position: the whole behaviour list, the shapes, model, texture and external values, whichever the entry has. */
 void applyEntityState(PoolId id, const Json& rAdded, const std::string& name_)
 {
@@ -595,6 +615,8 @@ void applyEditSet(Level& rLevel_, const Json& rEdits, const std::string& name_, 
 				PoolId behaviorId = findBehavior(rName.get<std::string>(), name_);
 				if(behaviorId != UninitializedPoolId) giveEntityBehavior(entityId, behaviorId);
 			}
+			/* "order": the whole behaviour list when it runs in another order than the game's data, the prefab edits and the lines above give. */
+			if(rEntry.contains("order")) setEntityBehaviors(entityId, readBehaviors(rEntry.at("order"), name_));
 		}
 	}
 	/* "shapes": [{"index", "shapes": [...]}], the whole bound area of one of the level's own entities when it differs from the game's data plus the prefab edits. */
@@ -747,13 +769,16 @@ void addLevelCameras(Level& rLevel_, const Json& rCameras_, const std::string& n
 }
 
 /*
-"entities" (top level of the level file, written by File > Save and Save Source Game Level): [{"name", "position", "rotation", "scale", "behaviors": [names], "shapes": [shapes]}], the plain entities the editor added to the level (Add empty entity: no prefab, no model, no camera). Each is made after the edits (addEntity) and owned by the level, so it is removed with the level
+"entities" (top level of the level file, written by File > Save and Save Source Game Level): [{"name", "position", "rotation", "scale", "behaviors": [names], "shapes": [shapes], "sky": true}], the plain entities the editor added to the level (Add empty entity: no prefab, no model, no camera). "sky": true (absent = false; "skyEnabled": false switches it off, default true) gives the entity a sky module (addSky), which makes the renderer draw the sky. Each is made after the edits (addEntity) and owned by the level, so it is removed with the level
 and by Restore Source Game Level. "rotation" (nine numbers) and "scale" are written only when they are not the identity. A broken entry is reported on stderr and skipped.
 */
 PoolId makeLevelEntity(const Json& rEntry_, const std::string& name_, PoolId levelId_)
 {
-	PoolId id = addEntity(rEntry_.value("name", std::string("Entity")).c_str(), readPosition(rEntry_.at("position")));
+	std::string entityName = rEntry_.value("name", std::string("Entity"));
+	glm::vec3 entityPosition = readPosition(rEntry_.at("position"));
+	PoolId id = rEntry_.value("sky", false) ? addSky(entityName.c_str(), entityPosition) : addEntity(entityName.c_str(), entityPosition);
 	getEntity(id).levelId = levelId_;
+	if(rEntry_.value("sky", false)) Globals::Game::skies[getEntity(id).skyId].enabled = rEntry_.value("skyEnabled", true);
 	std::vector<PoolId> behaviorIds;
 	for(const Json& rName : rEntry_.value("behaviors", Json::array()))
 	{
@@ -1114,6 +1139,13 @@ void syncHubWorldEntities()
 static void removeHubWorldLoaded()
 {
 	HubWorld& rHubWorld = Globals::Game::hubWorld;
+
+	/* Every onDestroy runs before the first removal. */
+	Globals::Game::gameplaySystem.callDestroys(rHubWorld.entityIds);
+	for(PoolId id : rHubWorld.loaded)
+	{
+		if(id.id < Globals::Game::levels.objects.size() && Globals::Game::levels.alive[id.id] && Globals::Game::levels.generation[id.id] == id.generation) Globals::Game::gameplaySystem.callDestroys(getLevel(id).entityIds);
+	}
 	removeHubWorldEntities();
 	for(PoolId id : rHubWorld.loaded)
 	{
@@ -1236,6 +1268,14 @@ bool resetEntitiesInPlace(PoolId levelId_, const std::string& name_, uint32_t& r
 		}
 	}
 #endif
+
+	/* The onDestroy of every entity about to go (added after the build, or made again), before the first removal. */
+	std::vector<PoolId> going(rLevel.entityIds.begin() + rLevel.builtCount, rLevel.entityIds.end());
+	for(uint32_t i = 0; i < rLevel.builtCount; i++)
+	{
+		if(remake[i]) going.push_back(rLevel.entityIds[i]);
+	}
+	Globals::Game::gameplaySystem.callDestroys(going);
 
 	/* What the editor added after the build goes (its own restore puts it back: Editor::restoreKeptEntities). */
 	for(uint32_t i = rLevel.builtCount; i < rLevel.entityIds.size(); i++)
@@ -1382,6 +1422,7 @@ void resetLevel(PoolId levelId_)
 		if(found == rLevel.built.end() || found->second.index != i) before.push_back({UninitializedPoolId, EntityRecipe::Kind::None, UninitializedPoolId, false, 0});
 		else before.push_back({rLevel.entityIds[i], found->second.recipe.kind, found->second.recipe.prefabId, found->second.recipe.fromSource, found->second.recipe.addedIndex});
 	}
+	Globals::Game::gameplaySystem.callDestroys(rLevel.entityIds);
 	rLevel.destroyEntities();
 	try
 	{
@@ -1571,7 +1612,16 @@ static nlohmann::ordered_json buildLevelEdits(const Level& rLevel)
 			else left.erase(found);
 		}
 		for(PoolId behaviorId : left) removedNames.push_back(rTypes.names[behaviorId.id]);
-		if(!addedNames.empty() || !removedNames.empty()) behaviors.push_back({{"index", i}, {"added", addedNames}, {"removed", removedNames}});
+		/* What the loader makes of the game's list with the removals and additions above; "order" is written when the entity's list runs in another order. */
+		std::vector<PoolId> afterEdits = expected;
+		for(PoolId behaviorId : left) afterEdits.erase(std::find(afterEdits.begin(), afterEdits.end(), behaviorId));
+		for(const Json& rAddedName : addedNames) afterEdits.push_back(Globals::Game::entityBehaviorTypes.nameToId.at(rAddedName.get<std::string>().c_str()));
+		if(!addedNames.empty() || !removedNames.empty() || current != afterEdits)
+		{
+			nlohmann::ordered_json entry = {{"index", i}, {"added", addedNames}, {"removed", removedNames}};
+			if(current != afterEdits) entry["order"] = behaviorNames(current);
+			behaviors.push_back(entry);
+		}
 
 		std::vector<Physics::CollisionShape> expectedShapes = rLevel.sourceShapes[i];
 		if(rEntity.prefabId != UninitializedPoolId) applyPrefabShapesTo(Globals::Game::prefabs[rEntity.prefabId], expectedShapes, rLevel.selfId);
@@ -1649,6 +1699,11 @@ static nlohmann::ordered_json buildLevelEntities(const Level& rLevel)
 			entry["rotation"] = nlohmann::ordered_json::array({matrix[0].x, matrix[0].y, matrix[0].z, matrix[1].x, matrix[1].y, matrix[1].z, matrix[2].x, matrix[2].y, matrix[2].z});
 		}
 		if(rEntity.scale != glm::vec3(1.0f)) entry["scale"] = vector(rEntity.scale);
+		if(rEntity.skyId != UninitializedPoolId)
+		{
+			entry["sky"] = true;
+			if(!Globals::Game::skies[rEntity.skyId].enabled) entry["skyEnabled"] = false;
+		}
 		entities.push_back(entry);
 	}
 	return entities;
@@ -1839,7 +1894,7 @@ void saveSourceLevel(PoolId levelId_)
 }
 
 /* The items of a comma separated list, trimmed of spaces; empty items are dropped. */
-std::vector<std::string> splitList(const std::string& text_)
+static std::vector<std::string> splitList(const std::string& text_)
 {
 	std::vector<std::string> result;
 	size_t start = 0;
@@ -1870,19 +1925,15 @@ void createLevelFile(const NewLevelFile& rLevel_)
 	}
 
 	nlohmann::ordered_json file;
-	file["engine"] = rLevel_.engine;
-	file["shader"] = rLevel_.shader;
+	file["engine"] = "gltf";
+	file["shader"] = "GLTF";
 	file["position"] = nlohmann::ordered_json::array({0, 0, 0});
-	if(rLevel_.engine == "gltf")
-	{
-		/* The glTF files are read now, once: the chunks and collision files are written to the level's folder (GLTFImport.h) and the level file only names the collision files. */
-		if(rLevel_.model.empty()) throw std::runtime_error("a gltf level needs the model file.");
-		importGLTFLevelModel(rLevel_.name, rLevel_.model);
-		nlohmann::ordered_json collisions = nlohmann::ordered_json::array();
-		for(const std::string& rPath : splitList(rLevel_.collisions)) collisions.push_back(importGLTFLevelCollision(rLevel_.name, rPath));
-		file["collisions"] = collisions;
-	}
-	else if(!writeGameLevelFile(rLevel_, file)) throw std::runtime_error(std::format("unknown engine '{}' (\"gltf\" or one of the game's).", rLevel_.engine));
+	/* The glTF files are read now, once: the chunks and collision files are written to the level's folder (GLTFImport.h) and the level file only names the collision files. */
+	if(rLevel_.model.empty()) throw std::runtime_error("a gltf level needs the model file.");
+	importGLTFLevelModel(rLevel_.name, rLevel_.model);
+	nlohmann::ordered_json collisions = nlohmann::ordered_json::array();
+	for(const std::string& rPath : splitList(rLevel_.collisions)) collisions.push_back(importGLTFLevelCollision(rLevel_.name, rPath));
+	file["collisions"] = collisions;
 
 	std::string text = file.dump(2);
 	for(const std::string& rFolder : folders)

@@ -1,5 +1,7 @@
 #pragma once
 #include "PoolId.h"
+#include <functional>
+#include <glm/glm.hpp>
 
 namespace Physics
 {
@@ -16,17 +18,35 @@ times per step the shapes are pushed out of the triangles they overlap.
 constexpr int MaxMoveSteps = 16;
 constexpr int MaxPushIterations = 4;
 
-/*
-The constants of the game's ground probe (PhysicsBody::snapByRay), external, read from main.dol next to FUN_8009728c: the ray is RangeFactor x radius long (plus the move), a hit nearer than NearFactor x radius is accepted at once, a farther one
-needs a second ray (from HalfFactor of the way to the hit, backwards along the move for at least a radius) that finds a floor, and the body is moved to Backoff before the hit (10 x 0.1: DAT_805f1e30 x DAT_805f2a18).
-*/
-constexpr float GroundRayRangeFactor = 2.37f;
-constexpr float GroundRayNearFactor = 2.0f;
-constexpr float GroundRayHalfFactor = 0.5f;
-constexpr float GroundRayBackoff = 1.0f;
-
 /* The smallest y of a triangle's normal for it to count as a walkable floor (a guess: 0.7 is about 45 degrees from flat). */
 constexpr float MinFloorNormalY = 0.7f;
+
+/*
+What gameSnapToGround is given: a body's move after its steps and the stepped snap, of an entity moved by its sphere/capsule shapes. position is where the move ended; the function moves it (and sets the body's grounded, groundNormal and groundSurface) if it
+snaps. move is the whole move the tick intended; shapeCenter (from position), shapeRadius and moverBehavior are those of the first shape. wasGrounded and previousNormal: whether the body was on a floor before the move and that floor's normal (up if not).
+stoppedBeforeFloor tries a move from position along a unit direction by a length, in steps with the push-out, and says whether a surface that is no walkable floor stops it before a floor does; it leaves nothing changed.
+*/
+struct GroundSnap
+{
+	PoolId bodyId;
+	glm::vec3 position;
+	glm::vec3 move;
+	glm::vec3 shapeCenter;
+	float shapeRadius;
+	PoolId moverBehavior;
+	bool wasGrounded;
+	glm::vec3 previousNormal;
+	std::function<bool(const glm::vec3& rDirection_, float length_)> stoppedBeforeFloor;
+};
+
+/*
+A ray (a start, a unit direction, a length) against the level triangles the mover's behaviour is stopped by, two sided: the nearest hit. rDistance_ is how far along the ray it is, rNormal_ the triangle's normal turned to face the ray's start,
+rArea_ its collision behaviour. False on a miss.
+*/
+bool castRay(const glm::vec3& rStart_, const glm::vec3& rDirection_, float length_, PoolId moverBehavior_, float& rDistance_, glm::vec3& rNormal_, PoolId& rArea_);
+
+/* Defined by the game: its own ground snap, called for every body with PhysicsBody::snapByGame at the end of its move. */
+void gameSnapToGround(GroundSnap& rSnap_);
 
 /*
 Decides where every entity with a physics (Entity::physicsId) ends up this frame, after PhysicsSystem::update: it checks

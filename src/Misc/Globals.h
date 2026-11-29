@@ -5,6 +5,7 @@
 #include <vector> 
 #include "GLFW/glfw3.h"
 #include "Camera.h"
+#include "Sky.h"
 #include "RenderTarget.h"
 #include "Entity.h"
 #include "Level.h"
@@ -47,6 +48,8 @@ namespace Globals {
 		*/
 		inline Pool<Camera> cameras = ("Cameras");
 		inline PoolId mainCamera = UninitializedPoolId;
+		/* The skies (Sky.h), each the module of an entity (Entity::skyId; addSky in API.h makes both). Renderer::drawSky draws the sky when one is alive and enabled. */
+		inline Pool<Sky> skies = ("Skies");
 		inline Pool<Graphics::RenderTarget> renderTargets = ("RenderTargets");
 		inline PoolMap<Entity> entities = ("Entities"); 
 		inline PoolMap<Level> levels = ("Levels"); 
@@ -72,9 +75,8 @@ namespace Globals {
 		inline Pool<EntityBehaviorSet> entityBehaviors = ("EntityBehaviors");
 		inline GameplaySystem gameplaySystem;
 
-		/* What behaviours keep per entity (EntityState.h), and the ring count of the game being played (a placeholder for the player's state until there is one). */
+		/* What behaviours keep per entity (EntityState.h). */
 		inline Pool<EntityState> entityStates = ("EntityStates");
-		inline int rings = 0;
 
 		/* The entity the follow camera (main.cpp, outside the debug mode) sits behind: the player a script chose with sf.followCamera. */
 		inline PoolId cameraTarget = UninitializedPoolId;

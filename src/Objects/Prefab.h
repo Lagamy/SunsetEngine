@@ -105,7 +105,7 @@ struct SpawnParams
 	PoolId levelId = UninitializedPoolId;
 };
 
-/* Adds the prefabs of the game (defined in Game/GamePrefab.cpp: for SonicFantasy one for every entity key of the generated tables and for the two players). Once, after the scripts have registered their behaviours (hasBehaviour reads them). */
+/* Adds the prefabs of the game (defined in Game/GamePrefab.cpp: for SonicSunset one for every entity key of the generated tables and for the two players). Once, after the scripts have registered their behaviours (hasBehaviour reads them). */
 void registerPrefabs();
 
 /* Adds the prefab under "<prefabGameName(game)>/<name>"; a name that is already registered keeps the first. hasBehaviour also counts a behaviour a script registered for that name. For registerPrefabs. */

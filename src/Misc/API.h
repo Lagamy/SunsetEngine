@@ -35,5 +35,6 @@ void setEntityMesh(PoolId entityId_, const MeshChoice& rChoice_);
 PoolId spawnPrefab(PoolId prefabId_, PoolId shaderId_, const SpawnParams& rParams_, PoolMap<Entity>* pPool_ = &Globals::Game::entities);
 void setCameraPosition(const glm::vec3& rPosition_);
 PoolId addCamera(const char* name_, const glm::vec3& rPosition_);
+PoolId addSky(const char* name_, const glm::vec3& rPosition_);
 Camera& getMainCamera();
 PoolId addRenderTarget(uint32_t width_, uint32_t height_);

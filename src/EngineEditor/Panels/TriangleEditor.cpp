@@ -4,6 +4,7 @@
 #include "BoxSelect.h"
 #include "imgui.h"
 #include <algorithm>
+#include <limits>
 #include <cmath>
 #include <format>
 #include <optional>
@@ -44,6 +45,10 @@ constexpr size_t MaxVisibilityTests = 600;
 /* Merging onto the middle of an edge looks at every edge of the surface, so it is done only for this many moved positions or fewer. */
 constexpr size_t MaxEdgeMergeMovers = 16;
 constexpr ImU32 MergeColor = IM_COL32(60, 230, 90, 255);
+/* The edge E would extrude, and how near (window pixels) the cursor has to be to an edge for it to count. */
+constexpr ImU32 HoverColor = IM_COL32(255, 150, 140, 255);
+constexpr float HoverEdgePixels = 40.0f;
+constexpr size_t MaxHoverFaces = 60000;
 
 /* The window position of a world point (the whole window is the viewport); false behind the camera. */
 bool project(const Camera& rCamera_, const glm::vec3& rWorld_, ImVec2& rOut_)
@@ -478,6 +483,21 @@ bool TriangleEditor::cancelExtrusion()
 	return false;
 }
 
+void TriangleEditor::restoreMode()
+{
+	if(this->modeBefore >= 0 && this->pendingFaces.empty())
+	{
+		this->mode = static_cast<Mode>(this->modeBefore);
+		this->modeBefore = -1;
+	}
+}
+
+void TriangleEditor::endPending()
+{
+	this->pendingFaces.clear();
+	this->restoreMode();
+}
+
 void TriangleEditor::discard()
 {
 	TriangleSurface* pEdit = this->surface();
@@ -490,7 +510,8 @@ void TriangleEditor::discard()
 		this->clearSelection();
 		had = true;
 	}
-	this->pendingFaces.clear();
+	this->endPending();
+	this->chainSides.clear();
 	this->message = had ? "Discarded." : "Nothing to discard.";
 }
 
@@ -582,7 +603,7 @@ bool TriangleEditor::redo()
 	glm::mat4 toWorld;
 	if(pEdit == nullptr || !pEdit->redo()) return false;
 	if(this->placement(toWorld)) this->commit(false);
-	this->pendingFaces.clear();
+	this->endPending();
 	this->drawCorners.clear();
 
 	/* In Texturing the picked faces stay (the UV box then shows what the undo gave back); the ones the step took away are dropped. Elsewhere the selection goes, since a vertex or an edge may no longer exist. */
@@ -603,7 +624,7 @@ bool TriangleEditor::undo()
 	glm::mat4 toWorld;
 	if(pEdit == nullptr || !pEdit->undo()) return false;
 	if(this->placement(toWorld)) this->commit(false);
-	this->pendingFaces.clear();
+	this->endPending();
 	this->drawCorners.clear();
 
 	/* In Texturing the picked faces stay (the UV box then shows what the undo gave back); the ones the step took away are dropped. Elsewhere the selection goes, since a vertex or an edge may no longer exist. */
@@ -680,11 +701,12 @@ void TriangleEditor::cycleExtrudeKind()
 	bool wasFollowing = this->following;
 	std::vector<std::pair<uint32_t, uint32_t>> sides;
 	for(const Placed& rPlaced : placed) sides.push_back({rPlaced.a, rPlaced.b});
+	std::vector<std::pair<uint32_t, uint32_t>> chain = this->chainSides;
+	size_t chainAt = this->chainIndex;
 	this->discard();
-	this->mode = Edge;
-	this->clearSelection();
-	this->pickedEdges = sides;
-	this->extrude();
+	this->extrude(&sides);
+	this->chainSides = chain;
+	this->chainIndex = chainAt;
 	if(this->pendingFaces.size() != placed.size()) return;
 	for(size_t i = 0; i < placed.size(); i++)
 	{
@@ -713,27 +735,26 @@ void TriangleEditor::beginFollow()
 	for(uint32_t vertex : this->pendingMade()) this->followStart.push_back({vertex, pEdit->position(vertex)});
 }
 
-void TriangleEditor::extrude()
+void TriangleEditor::extrude(const std::vector<std::pair<uint32_t, uint32_t>>* pSides_)
 {
 	TriangleSurface* pEdit = this->surface();
 	glm::mat4 toWorld;
 	if(pEdit == nullptr || !this->placement(toWorld)) return;
 
-	/* The corners (one vertex each) and the pairs of corners the extrusion starts from: an Edge mode edge, or two picked vertices. */
-	std::vector<uint32_t> corners;
-	for(uint32_t vertex : this->pickedVertices)
-	{
-		bool repeated = std::any_of(corners.begin(), corners.end(), [&](uint32_t other_) { return pEdit->position(other_) == pEdit->position(vertex); });
-		if(!repeated) corners.push_back(vertex);
-	}
+	/* The sides the extrusion starts from: those given, or the edge the cursor points at (Create tab, Edge or Face mode). */
 	std::vector<std::pair<uint32_t, uint32_t>> sides;
-	if(this->mode == Edge) sides = this->pickedEdges;
-	else if(this->mode == Vertex && corners.size() == 2) sides.push_back({corners[0], corners[1]});
-	if(this->mode == Face || (sides.empty() && corners.empty()))
+	if(pSides_ != nullptr) sides = *pSides_;
+	else
 	{
-		this->message = "Extrude (E) needs a vertex or an edge picked.";
+		this->chainSides.clear();
+		if(this->tool == Tool::Create && !this->texturing && this->mode != Vertex && this->hasHoverEdge) sides.push_back(this->hoverEdge);
+	}
+	if(sides.empty())
+	{
+		this->message = "Extrude (E): switch to Edge or Face mode and point at an edge (it turns light red).";
 		return;
 	}
+	if(this->modeBefore < 0) this->modeBefore = this->mode;
 
 	/* A new vertex starts beside what it comes from, not on it: vertices at one position are one corner, so the selection would move both. */
 	glm::vec3 front = glm::normalize(glm::mat3(glm::inverse(toWorld)) * this->cameraFront);
@@ -745,7 +766,6 @@ void TriangleEditor::extrude()
 	if(this->pendingFaces.empty()) this->pendingBase = pEdit->undoCount();
 	pEdit->pushUndo();
 	std::vector<uint32_t> made;
-	if(!sides.empty())
 	{
 		/*
 		The new vertices go out from the side in the view's plane, away from the face that already uses the side (if one does), so that the new faces continue the surface. Enter makes the faces (commitExtrusion).
@@ -790,10 +810,6 @@ void TriangleEditor::extrude()
 			}
 			this->pendingFaces.push_back(extrusion);
 		}
-	}
-	else
-	{
-		for(uint32_t corner : corners) made.push_back(makeVertex(corner, pEdit->position(corner) + vertexOffset));
 	}
 	pEdit->markChanged();
 	this->commit(false);
@@ -1096,9 +1112,69 @@ void TriangleEditor::commitExtrusion()
 		}
 		else addFace({rExtrusion.a, rExtrusion.b, rExtrusion.c}, like);
 	}
-	this->message = std::format("Made {} face(s){}; pick them in Face mode.", count, merges.empty() ? "" : std::format(", merged {} corner(s)", merges.size()));
-	this->pendingFaces.clear();
+	this->message = std::format("Made {} face(s){}.", count, merges.empty() ? "" : std::format(", merged {} corner(s)", merges.size()));
+
+	/* The outer sides of the new faces (a triangle's two new sides; a quad's three), what the next extrusion can start from. */
+	std::vector<std::pair<uint32_t, uint32_t>> outer;
+	for(const Extrusion& rExtrusion : this->pendingFaces)
+	{
+		if(rExtrusion.quad)
+		{
+			outer.push_back({rExtrusion.a, rExtrusion.c});
+			outer.push_back({rExtrusion.c, rExtrusion.d});
+			outer.push_back({rExtrusion.d, rExtrusion.b});
+		}
+		else
+		{
+			outer.push_back({rExtrusion.a, rExtrusion.c});
+			outer.push_back({rExtrusion.c, rExtrusion.b});
+		}
+	}
+	this->endPending();
 	this->commit(false);
+
+	/*
+	Chaining: the Create tab goes on in Face mode with the next extrusion already made, from the outer side of the new faces nearest the cursor (as the hover would pick it), so that Enter after Enter lays a strip. Esc or a right click ends it (the mode the tab was in is not brought back: it is Face now).
+	*/
+	if(this->tool == Tool::Create && !this->texturing && !outer.empty() && count > 0)
+	{
+		ImVec2 size = ImGui::GetIO().DisplaySize;
+		glm::mat4 toClip = this->viewProjection * toWorld;
+		ImVec2 mouse = ImGui::GetMousePos();
+		auto screenOf = [&](uint32_t vertex_, glm::vec2& rOut_)
+		{
+			glm::vec4 clip = toClip * glm::vec4(pEdit->position(vertex_), 1.0f);
+			if(clip.w <= 1e-4f) return false;
+			rOut_ = glm::vec2((clip.x / clip.w * 0.5f + 0.5f) * size.x, (1.0f - (clip.y / clip.w * 0.5f + 0.5f)) * size.y);
+			return true;
+		};
+		float bestDistance = std::numeric_limits<float>::max();
+		std::pair<uint32_t, uint32_t> best = outer[0];
+		size_t bestIndex = 0;
+		for(size_t index = 0; index < outer.size(); index++)
+		{
+			const auto& [first, second] = outer[index];
+			glm::vec2 a;
+			glm::vec2 b;
+			if(!screenOf(first, a) || !screenOf(second, b)) continue;
+			glm::vec2 ab = b - a;
+			float length = glm::dot(ab, ab);
+			float t = length > 0.0f ? std::clamp(glm::dot(glm::vec2(mouse.x, mouse.y) - a, ab) / length, 0.0f, 1.0f) : 0.0f;
+			float distance = glm::distance(glm::vec2(mouse.x, mouse.y), a + ab * t);
+			if(distance < bestDistance)
+			{
+				bestDistance = distance;
+				best = {first, second};
+				bestIndex = index;
+			}
+		}
+		this->mode = Face;
+		std::vector<std::pair<uint32_t, uint32_t>> next{best};
+		this->extrude(&next);
+		this->chainSides = outer;
+		this->chainIndex = bestIndex;
+		this->message = "Made " + std::to_string(count) + " face(s); the next extrusion is made from the nearest new side (Tab takes another side, Enter makes it, Esc stops).";
+	}
 }
 
 void TriangleEditor::addVertexAtHit()
@@ -1370,9 +1446,87 @@ void TriangleEditor::update(GLFWwindow* pWindow_, EditorCamera& rCamera_, Gizmo&
 		{
 			/* The corners of a triangle being drawn are planned vertices that exist only there: they go with it. */
 			this->drawCorners.clear();
-			this->clearSelection();
+			if(this->texturing || this->tool != Tool::Create) this->clearSelection();
 		}
 		if(!this->texturing && ImGui::IsKeyPressed(ImGuiKey_Delete, false)) this->deleteSelection();
+	}
+
+	/*
+	The edge E would extrude (Create tab, Edge or Face mode, nothing pending or half drawn, the cursor over the scene): the edge of the surface nearest the cursor within HoverEdgePixels of window pixels; in Face mode the edge nearest it among the sides of the face under the cursor, else among all. Worked out every frame, drawn light red.
+	*/
+	this->hasHoverEdge = false;
+	TriangleSurface* pHover = this->surface();
+	glm::mat4 hoverToWorld;
+	if(!this->texturing && this->tool == Tool::Create && this->mode != Vertex && this->pendingFaces.empty() && this->drawCorners.empty() && !uiWantsMouse_ && !cameraDragging_ && pHover != nullptr && pHover->triangleCount() <= MaxHoverFaces && this->placement(hoverToWorld))
+	{
+		double hx = 0.0;
+		double hy = 0.0;
+		glfwGetCursorPos(pWindow_, &hx, &hy);
+		glm::vec2 cursor(static_cast<float>(hx), static_cast<float>(hy));
+		ImVec2 size = ImGui::GetIO().DisplaySize;
+		glm::mat4 toClip = this->viewProjection * hoverToWorld;
+		std::vector<glm::vec2> points(pHover->vertexCount());
+		std::vector<char> state(pHover->vertexCount(), 0);
+		auto screenOf = [&](uint32_t vertex_, glm::vec2& rOut_)
+		{
+			if(state[vertex_] == 0)
+			{
+				glm::vec4 clip = toClip * glm::vec4(pHover->position(vertex_), 1.0f);
+				if(clip.w <= 1e-4f) state[vertex_] = 2;
+				else
+				{
+					points[vertex_] = glm::vec2((clip.x / clip.w * 0.5f + 0.5f) * size.x, (1.0f - (clip.y / clip.w * 0.5f + 0.5f)) * size.y);
+					state[vertex_] = 1;
+				}
+			}
+			rOut_ = points[vertex_];
+			return state[vertex_] == 1;
+		};
+		auto consider = [&](uint32_t face_, float& rBest_)
+		{
+			const std::array<uint32_t, 3>& rCorners = pHover->corners(face_);
+			for(int i = 0; i < 3; i++)
+			{
+				uint32_t first = rCorners[i];
+				uint32_t second = rCorners[(i + 1) % 3];
+				glm::vec2 a;
+				glm::vec2 b;
+				if(!screenOf(first, a) || !screenOf(second, b)) continue;
+				glm::vec2 ab = b - a;
+				float length = glm::dot(ab, ab);
+				float t = length > 0.0f ? std::clamp(glm::dot(cursor - a, ab) / length, 0.0f, 1.0f) : 0.0f;
+				float distance = glm::distance(cursor, a + ab * t);
+				if(distance < rBest_)
+				{
+					rBest_ = distance;
+					this->hoverEdge = {first, second};
+					this->hasHoverEdge = true;
+				}
+			}
+		};
+		float best = HoverEdgePixels;
+		bool underCursor = false;
+		if(this->mode == Face)
+		{
+			glm::vec3 origin;
+			glm::vec3 direction;
+			if(windowRay(pWindow_, rCamera_, hx, hy, origin, direction))
+			{
+				glm::mat4 inverse = glm::inverse(hoverToWorld);
+				float t = 0.0f;
+				uint32_t face = 0;
+				if(pHover->raycast(glm::vec3(inverse * glm::vec4(origin, 1.0f)), glm::vec3(inverse * glm::vec4(direction, 0.0f)), t, face))
+				{
+					underCursor = true;
+					best = std::numeric_limits<float>::max();
+					consider(face, best);
+				}
+			}
+		}
+		if(!underCursor)
+		{
+			for(uint32_t face = 0; face < pHover->triangleCount(); face++) consider(face, best);
+		}
 	}
 
 	/* P switches between the Create and Transform tabs (the vertex / edge create and edit modes); the tab bar does it in the next drawTab. */
@@ -1387,6 +1541,19 @@ void TriangleEditor::update(GLFWwindow* pWindow_, EditorCamera& rCamera_, Gizmo&
 			this->extrude();
 		}
 		if(ImGui::IsKeyPressed(ImGuiKey_Backslash, false)) this->cycleExtrudeKind();
+		if(ImGui::IsKeyPressed(ImGuiKey_Tab, false) && !this->pendingFaces.empty() && this->chainSides.size() > 1)
+		{
+			/* Tab: the chained extrusion starts from the next outer side of the faces the last Enter made. */
+			std::vector<std::pair<uint32_t, uint32_t>> chain = this->chainSides;
+			size_t next = (this->chainIndex + 1) % chain.size();
+			this->discard();
+			std::vector<std::pair<uint32_t, uint32_t>> side{chain[next]};
+			this->mode = Face;
+			this->extrude(&side);
+			this->chainSides = chain;
+			this->chainIndex = next;
+			this->message = std::format("Side {} of {}: Tab takes the next, Enter makes the faces.", next + 1, chain.size());
+		}
 		if(ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) this->commitExtrusion();
 	}
 
@@ -1434,6 +1601,8 @@ void TriangleEditor::update(GLFWwindow* pWindow_, EditorCamera& rCamera_, Gizmo&
 	this->lastX = cursorX;
 	this->lastY = cursorY;
 
+	/* The Create tab has no picking (drawing and extruding only); Transform and Faces, and Texturing, pick. */
+	bool createOnly = !this->texturing && this->tool == Tool::Create;
 	if(!leftDown && this->leftWasDown && this->clickPending && this->following)
 	{
 		/* The click that places a following extrusion (it is no pick). */
@@ -1449,7 +1618,10 @@ void TriangleEditor::update(GLFWwindow* pWindow_, EditorCamera& rCamera_, Gizmo&
 		bool adds = ctrl && this->drawCorners.empty() && this->pendingFaces.empty() && (this->texturing || this->tool != Tool::Create || this->mode != Vertex);
 		/* Vertex mode draws triangles: a click on a vertex starts one, then every click is a corner. Shift + click on a vertex with nothing started selects instead (it toggles). */
 		bool drawing = !this->texturing && this->tool == Tool::Create && this->mode == Vertex && (!this->drawCorners.empty() || !(additive || adds));
-		if(!drawing || !this->drawClick(rCamera_, pWindow_, this->clickX, this->clickY, additive)) this->pick(rCamera_, pWindow_, this->clickX, this->clickY, adds ? PickAction::Add : additive ? PickAction::Toggle : PickAction::Replace);
+		if(!drawing || !this->drawClick(rCamera_, pWindow_, this->clickX, this->clickY, additive))
+		{
+			if(!createOnly) this->pick(rCamera_, pWindow_, this->clickX, this->clickY, adds ? PickAction::Add : additive ? PickAction::Toggle : PickAction::Replace);
+		}
 	}
 	this->leftWasDown = leftDown;
 
@@ -1477,10 +1649,10 @@ void TriangleEditor::update(GLFWwindow* pWindow_, EditorCamera& rCamera_, Gizmo&
 		this->rightPending = false;
 		if(this->boxing)
 		{
-			this->drawCorners.clear();
-			this->boxSelect(rCamera_, ImVec2(static_cast<float>(this->rightX), static_cast<float>(this->rightY)), ImVec2(static_cast<float>(x), static_cast<float>(y)), false, true);
+			if(!createOnly) this->drawCorners.clear();
+			if(!createOnly) this->boxSelect(rCamera_, ImVec2(static_cast<float>(this->rightX), static_cast<float>(this->rightY)), ImVec2(static_cast<float>(x), static_cast<float>(y)), false, true);
 		}
-		else if(glfwGetTime() - this->rightTime <= RightClickSeconds && !(!this->texturing && this->cancelExtrusion())) this->pick(rCamera_, pWindow_, this->rightX, this->rightY, PickAction::Remove);
+		else if(glfwGetTime() - this->rightTime <= RightClickSeconds && !(!this->texturing && this->cancelExtrusion()) && !createOnly) this->pick(rCamera_, pWindow_, this->rightX, this->rightY, PickAction::Remove);
 	}
 	if(!rightDown) this->boxing = false;
 	this->rightWasDown = rightDown;
@@ -1508,6 +1680,12 @@ void TriangleEditor::drawOverlay(const Camera& rCamera_, Gizmo& rGizmo_)
 	auto screen = [&](uint32_t vertex_, ImVec2& rOut_) { return project(rCamera_, glm::vec3(toWorld * glm::vec4(pEdit->position(vertex_), 1.0f)), rOut_); };
 
 	this->drawWireframe(rCamera_, toWorld);
+	if(this->hasHoverEdge && this->pendingFaces.empty() && this->hoverEdge.first < pEdit->vertexCount() && this->hoverEdge.second < pEdit->vertexCount())
+	{
+		ImVec2 from;
+		ImVec2 to;
+		if(screen(this->hoverEdge.first, from) && screen(this->hoverEdge.second, to)) pDraw->AddLine(from, to, HoverColor, 4.0f);
+	}
 	for(uint32_t face : this->pickedFaces)
 	{
 		if(face >= pEdit->triangleCount()) continue;
@@ -1696,7 +1874,7 @@ void TriangleEditor::drawTab()
 		{
 			this->tool = Tool::Create;
 			inCreate = true;
-			ImGui::TextWrapped("Vertex mode: left click a vertex to start a triangle, then click empty space or other vertices for the corners (Shift on the third goes on from it; right click steps back; Esc stops). E extrudes the picked edge (Edge mode, or two picked vertices) as a triangle or a quad, \\ switches Triangle / Quad, Enter makes the faces; new vertices near another vertex merge into it (green), hold Ctrl to keep them apart. Keys 1-6 align the view (orthographic). P switches back to Transform.");
+			ImGui::TextWrapped("No picking in this tab. Vertex mode: left click a vertex to start a triangle, then click empty space or other vertices for the corners (Shift on the third goes on from it; right click steps back; Esc or Q stops). Edge / Face mode: the edge nearest the cursor turns light red (Face mode: of the face under it); E extrudes it as a triangle or a quad (\\ switches), Enter makes the faces and starts the next extrusion from the nearest new side, Esc or right click stops. New vertices near another vertex merge into it (green), hold Ctrl to keep them apart. Keys 1-6 align the view (orthographic), P goes back to Transform.");
 			ImGui::EndTabItem();
 		}
 		if(ImGui::BeginTabItem("Faces"))
@@ -1768,7 +1946,7 @@ void TriangleEditor::drawTab()
 			ImGui::SameLine();
 			if(ImGui::Button("Connect")) this->connect(this->cameraFront);
 			ImGui::SameLine();
-			if(ImGui::Button("Extrude (E)")) this->extrude();
+			if(ImGui::Button("Extrude (E over an edge)")) this->extrude();
 			ImGui::SameLine();
 			int kind = static_cast<int>(this->extrudeKind);
 			ImGui::RadioButton("Triangle (1 vertex)", &kind, 0);
@@ -1788,7 +1966,7 @@ void TriangleEditor::drawTab()
 		if(ImGui::Button("Revert to imported"))
 		{
 			pEdit->revert();
-			this->pendingFaces.clear();
+			this->endPending();
 			this->drawCorners.clear();
 			this->commit(false);
 			this->clearSelection();

@@ -272,6 +272,16 @@ PoolId addCamera(const char* name_, const glm::vec3& rPosition_)
     return entityId;
 }
 
+/* Adds a sky as the module of a new entity of that name (Entity::skyId). Returns the entity's PoolId. Removing the entity removes the sky. */
+PoolId addSky(const char* name_, const glm::vec3& rPosition_)
+{
+    PoolId entityId = addEntity(name_, rPosition_);
+    PoolId skyId = Globals::Game::skies.add();
+    Globals::Game::skies[skyId].entityId = entityId;
+    Globals::Game::entities[entityId].skyId = skyId;
+    return entityId;
+}
+
 /* The camera the player looks through (Globals::Game::mainCamera); throws if there is none. */
 Camera& getMainCamera()
 {

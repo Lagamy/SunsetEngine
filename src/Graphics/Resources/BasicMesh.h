@@ -15,7 +15,7 @@
 namespace Graphics
 {
 /*
-boneIndices / boneWeights are a skinned vertex's up to 4 skin bones and their weights (Shaders/STH2005); zero for
+boneIndices / boneWeights are a skinned vertex's up to 4 skin bones and their weights, for a shader that skins; zero for
 everything else, which ignores them.
 */
 struct Vertex

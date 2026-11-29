@@ -17,8 +17,7 @@ struct GLTFLevelSubmesh
 };
 
 /*
-Per-level state of a level made from a glTF file: the submeshes, the shader they are drawn with and the textures the instance made for them (in Graphics::textures, removed by destroy). Drawn like the pieces of an
-ONELevelInstance without its yaw: each submesh is streamed by the camera (see LevelStreaming.h; its GPU buffers are made when it comes within the render distance and given back when it is far away), a textured one has
+Per-level state of a level made from a glTF file: the submeshes, the shader they are drawn with and the textures the instance made for them (in Graphics::textures, removed by destroy). Each submesh is streamed by the camera (see LevelStreaming.h; its GPU buffers are made when it comes within the render distance and given back when it is far away), a textured one has
 its texture bound to unit 0 with hasTexture set.
 */
 struct GLTFLevelInstance

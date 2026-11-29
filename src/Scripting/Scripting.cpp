@@ -16,6 +16,8 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 namespace Scripting
 {
@@ -179,7 +181,7 @@ void loadExternalScripts()
 {
 	if(std::filesystem::exists(std::string(ExternalScriptsRoot) + "main.lua")) loadFile("main.lua", ExternalScriptsRoot);
 
-	/* Then every .lua of the two kind folders, Entity (sf.behavior) and BoundArea (sf.onTouch), in name order so the load order is the same every run. */
+	/* Then every .lua of the two kind folders, Entity (behaviours: sf.behavior) and BoundArea (sf.onTouch), in name order so the load order is the same every run. */
 	for(const char* pFolder : {"Entity", "BoundArea"})
 	{
 		std::filesystem::path folder = std::filesystem::path(ExternalScriptsRoot) / pFolder;
@@ -190,7 +192,18 @@ void loadExternalScripts()
 			if(rEntry.is_regular_file() && rEntry.path().extension() == ".lua") files.push_back(std::filesystem::relative(rEntry.path(), ExternalScriptsRoot).generic_string());
 		}
 		std::sort(files.begin(), files.end());
-		for(const std::string& rFile : files) loadFile(rFile.c_str(), ExternalScriptsRoot);
+		for(const std::string& rFile : files)
+		{
+			loadFile(rFile.c_str(), ExternalScriptsRoot);
+			if(std::string(pFolder) != "Entity") continue;
+
+			/* A file in Entity/ is there to declare behaviours; one that declares none is reported, since it would otherwise be a script that does nothing. */
+			std::string path = std::string(ExternalScriptsRoot) + rFile;
+			const auto& rTypes = Globals::Game::entityBehaviorTypes;
+			bool declares = false;
+			for(uint32_t i = 0; i < rTypes.objects.size(); i++) declares |= rTypes.alive[i] && rTypes.objects[i].sourceFile == path;
+			if(!declares) reportError((rFile + " declares no behaviour (sf.behavior).").c_str());
+		}
 	}
 }
 
@@ -328,7 +341,7 @@ static int trackedIndex(lua_State* pLua_)
 }
 
 /*
-The entity whose behaviour is running its setup (callBehavior), none otherwise: a write that creates a key in its own state during that run is its initialisation, which a rebuilt entity does again, so it does not make the entity dirty.
+The entity whose behaviour is running its setup (its first callBehavior: onStart and the first onUpdate), none otherwise: a write that creates a key in its own state during that run is its initialisation, which a rebuilt entity does again, so it does not make the entity dirty.
 Every other write does: a change of an existing value, and any write to another entity's state (that entity, if rebuilt, would not get it again).
 */
 static bool setupRunning = false;
@@ -537,7 +550,7 @@ static void pushExternalValue(const ExternalField& rField_, const ExternalValue&
 /*
 Writes the declared fields (EntityBehavior::fields) of a behaviour into the entity's sf.state table, once per entity and behaviour: the value the editor set (Entity::externals) or the declared default. An entity that is gone (a reference
 to it was kept) or a prefab that is gone reads as sf.none (-1) / nil. An entity's state table is made here if it has none yet, as sf.state does.
-Returns true on the first call for the entity and behaviour (also for a behaviour without fields), which callBehavior treats as the behaviour's setup.
+Returns true on the first call for the entity and behaviour (also for a behaviour without fields), which callBehavior treats as the behaviour's setup: it calls onStart then.
 */
 static bool applyFields(PoolId entityId_, PoolId behaviorId_)
 {
@@ -570,23 +583,56 @@ static bool applyFields(PoolId entityId_, PoolId behaviorId_)
 	return true;
 }
 
-void callBehavior(int scriptFunction_, PoolId entityId_, PoolId behaviorId_)
+void releaseFunction(int reference_)
 {
-	if(pState == nullptr || failed.contains(scriptFunction_)) return;
+	if(pState == nullptr || reference_ == 0) return;
+	luaL_unref(pState, LUA_REGISTRYINDEX, reference_);
+	failed.erase(reference_);
+}
+
+/* Calls one function of a behaviour (a registry reference, 0 = empty) with the entity's handle; one that raises an error is not called again. */
+static void callEntityFunction(int reference_, PoolId entityId_)
+{
+	if(reference_ == 0 || failed.contains(reference_)) return;
+	lua_rawgeti(pState, LUA_REGISTRYINDEX, reference_);
+	lua_pushinteger(pState, entityHandle(entityId_));
+	if(!protectedCall(1, 0))
+	{
+		failed.insert(reference_);
+		reportError("that behaviour function is switched off.");
+	}
+}
+
+/* The references are read from the pool at each call, not kept: onStart may declare a behaviour, which can move the pool's objects. */
+void callBehavior(PoolId entityId_, PoolId behaviorId_)
+{
+	if(pState == nullptr) return;
 	bool setup = applyFields(entityId_, behaviorId_);
 	bool outerRunning = setupRunning;
 	PoolId outerEntity = setupEntity;
 	setupRunning = setup;
 	setupEntity = entityId_;
-	lua_rawgeti(pState, LUA_REGISTRYINDEX, scriptFunction_);
-	lua_pushinteger(pState, entityHandle(entityId_));
-	if(!protectedCall(1, 0))
-	{
-		failed.insert(scriptFunction_);
-		reportError("that behaviour is switched off.");
-	}
+	if(setup) callEntityFunction(Globals::Game::entityBehaviorTypes[behaviorId_].onStartFunction, entityId_);
+	if(entityExists(entityId_)) callEntityFunction(Globals::Game::entityBehaviorTypes[behaviorId_].onUpdateFunction, entityId_);
 	setupRunning = outerRunning;
 	setupEntity = outerEntity;
+}
+
+static bool destroyCallRunning = false;
+
+bool destroyRunning()
+{
+	return destroyCallRunning;
+}
+
+void callDestroy(PoolId entityId_, PoolId behaviorId_)
+{
+	if(pState == nullptr) return;
+	const std::vector<PoolId>& rApplied = Globals::Game::entities[entityId_].externalsApplied;
+	if(std::find(rApplied.begin(), rApplied.end(), behaviorId_) == rApplied.end()) return;
+	destroyCallRunning = true;
+	callEntityFunction(Globals::Game::entityBehaviorTypes[behaviorId_].onDestroyFunction, entityId_);
+	destroyCallRunning = false;
 }
 
 void callInteraction(int scriptFunction_, PoolId parentEntity_, PoolId contactEntity_, int parentShape_)

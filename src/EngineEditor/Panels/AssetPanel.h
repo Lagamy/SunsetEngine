@@ -147,6 +147,9 @@ private:
 	void sortAndCount(int game_);
 	/* Finds the scripts again after a file or folder was added or deleted. */
 	void reloadScripts();
+	/* Copies a changed External script from the source tree over its Assets copy and runs it again (about once a second, from beginFrame). */
+	void watchScripts();
+	double scriptWatchTime = 0.0;
 	/* The toolbar above a script folder's tiles (new Lua file, new folder, the opening command) and the dialogs it and a tile's menu ask for. */
 	void drawScriptToolbar();
 	void drawScriptDialogs();

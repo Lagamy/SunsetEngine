@@ -33,10 +33,10 @@ struct ExternalModel
 	std::vector<ExternalSubmesh> submeshes;
 
 	/*
-	Draws every submesh with the shader (an entity's: the SA shader or the STH2005 one, skinned_ says which, so the skinned uniform is cleared) at the transform. A submesh with a texture binds it; with pOverrideTexture_ (Entity::setOverrideTexture) every
+	Draws every submesh with the shader (an entity's; the caller sets any uniform of it beyond model and hasTexture) at the transform. A submesh with a texture binds it; with pOverrideTexture_ (Entity::setOverrideTexture) every
 	textured submesh takes that one. The vertex locations are the standard layout's (BasicMesh::create): attributes a custom layout lacks read as the GL default.
 	*/
-	void draw(PoolId shaderId_, bool skinned_, const glm::mat4& rTransform_, Texture* pOverrideTexture_) const;
+	void draw(PoolId shaderId_, const glm::mat4& rTransform_, Texture* pOverrideTexture_) const;
 };
 
 /*

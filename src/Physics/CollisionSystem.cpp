@@ -273,11 +273,7 @@ static bool shouldCall(const Interaction& rInteraction_)
 	return std::find(touchedLast.begin(), touchedLast.end(), key) == touchedLast.end();
 }
 
-/*
-A ray (a start, a unit direction, a length) against the triangles the mover's behaviour is stopped by, two sided (the winding is unknown, hypothesis, like the rest of the system): the nearest hit. rDistance_ is how far along the ray it
-is, rNormal_ the triangle's normal turned to face the ray's start, rArea_ its collision behaviour. This is the game's FUN_800979e8 (external: returns the distance of the nearest hit, -1 on a miss, and the hit's position and normal on request).
-*/
-static bool castRay(const glm::vec3& rStart_, const glm::vec3& rDirection_, float rLength_, PoolId moverBehavior_, float& rDistance_, glm::vec3& rNormal_, PoolId& rArea_)
+bool castRay(const glm::vec3& rStart_, const glm::vec3& rDirection_, float rLength_, PoolId moverBehavior_, float& rDistance_, glm::vec3& rNormal_, PoolId& rArea_)
 {
 	glm::vec3 end = rStart_ + rDirection_ * rLength_;
 	glm::vec3 low = glm::min(rStart_, end) - glm::vec3(0.01f);
@@ -480,14 +476,14 @@ static void moveCapsules(uint32_t entityIndex_, const std::vector<Capsule>& rCap
 		}
 	};
 	/*
-	The snap (PhysicsBody::snapDistance) is more steps, straight down and no longer than the smallest shape radius each like the move's, after the move: they go on only while the body is not on a walkable floor and not rising (unless PhysicsBody::snapWhileRising), and stop at the
+	The snap (PhysicsBody::snapDistance, without snapByGame) is more steps, straight down and no longer than the smallest shape radius each like the move's, after the move: they go on only while the body is not on a walkable floor and not rising (unless PhysicsBody::snapWhileRising), and stop at the
 	first step that touches one (the shape then rests on it, pushed out like any step). If none does, the position and the body's state of the move are restored.
 	*/
 	glm::vec3 positionBeforeSnap(0.0f);
 	Physics::PhysicsBody bodyBeforeSnap;
 	bool snapped = false;
 	float snapDistance = Globals::Physics::bodies[bodyId].snapDistance;
-	int snapSteps = snapDistance > 0.0f && !Globals::Physics::bodies[bodyId].snapByRay && smallest > 0.0f ? std::clamp(static_cast<int>(std::ceil(snapDistance / smallest)), 1, MaxMoveSteps) : 0;
+	int snapSteps = snapDistance > 0.0f && !Globals::Physics::bodies[bodyId].snapByGame && smallest > 0.0f ? std::clamp(static_cast<int>(std::ceil(snapDistance / smallest)), 1, MaxMoveSteps) : 0;
 	for(int s = 0; s < steps + snapSteps; s++)
 	{
 		bool snapping = s >= steps;
@@ -512,83 +508,36 @@ static void moveCapsules(uint32_t entityIndex_, const std::vector<Capsule>& rCap
 		Globals::Physics::bodies[bodyId] = bodyBeforeSnap;
 	}
 
-	/*
-	The game's ground probe (PhysicsBody::snapByRay), external, FUN_8009728c, the part after its first sweep (this system's move stands for that sweep): it runs only if the body was on the floor the tick before (the game's flag 2) and
-	the move did not end on one, and not on a rising body unless PhysicsBody::snapWhileRising (the stepped snap's rule: a jump must be able to leave the floor; Shadow's script sets it). N is the previous floor's normal (the game's +0x1c8; up if there was none). A ray from the body's center along -N, GroundRayRangeFactor x radius plus the length of the intended move long, finds the
-	nearest triangle at distance d (none: no ground). d up to GroundRayNearFactor x radius is accepted; a farther one needs a second ray from the point HalfFactor x (d + radius) down along -N, backwards along the move (the game's
-	last sweep displacement, the intended move here; at least a radius long), whose nearest hit has a normal within minNormalY of N. If accepted, the body moves along -N towards the hit but stops Backoff before it, or where its sphere
-	touches the surface (a sphere of the radius meets a plane when it is radius / cos(angle) from it, my computation: the game sweeps the sphere along that vector with its own collision), and is on the floor if the surface it touches has
-	a normal within minNormalY of N, which becomes the floor's normal. Hypotheses: the move's last sweep displacement is the whole intended move; contact is the ray's triangle.
-	*/
+	/* GroundSnap::stoppedBeforeFloor: the trial leaves nothing behind, position, the body and the interactions are restored. */
+	auto stoppedBeforeFloor = [&](const glm::vec3& rDirection_, float length_) -> bool
 	{
+		if(length_ <= 1e-6f || smallest <= 0.0f) return false;
 		Physics::PhysicsBody& rBody = Globals::Physics::bodies[bodyId];
-		if(rBody.snapByRay && rBody.snapDistance > 0.0f && wasGrounded && !rBody.grounded && (rBody.velocity.y <= 0.0f || rBody.snapWhileRising))
+		glm::vec3 positionBeforeTrial = position;
+		Physics::PhysicsBody bodyBeforeTrial = rBody;
+		size_t interactionsBeforeTrial = interactions.size();
+		int trialSteps = std::clamp(static_cast<int>(std::ceil(length_ / smallest)), 1, MaxMoveSteps);
+		bool blocked = false;
+		for(int s = 0; s < trialSteps && !blocked; s++)
 		{
-			float radius = rBody.snapRadius > 0.0f ? rBody.snapRadius : rCapsules_[0].radius;
-			glm::vec3 center = position + rCapsules_[0].center;
-			glm::vec3 down = -previousNormal;
-			float distance;
-			glm::vec3 normal;
-			PoolId areaId;
-			float move = glm::length(delta);
-			if(castRay(center, down, GroundRayRangeFactor * radius + move, rCapsules_[0].behavior, distance, normal, areaId))
-			{
-				bool accepted = distance <= GroundRayNearFactor * radius;
-				if(!accepted && move > 1e-6f)
-				{
-					glm::vec3 back = -delta / move * std::max(move, radius);
-					glm::vec3 secondStart = center + down * (GroundRayHalfFactor * (distance + radius));
-					float secondDistance;
-					glm::vec3 secondNormal;
-					PoolId secondArea;
-					float backLength = glm::length(back);
-					if(castRay(secondStart, back / backLength, backLength, rCapsules_[0].behavior, secondDistance, secondNormal, secondArea) && secondDistance > 0.0f)
-					{
-						accepted = glm::dot(secondNormal, previousNormal) > rBody.snapMinNormalY;
-					}
-				}
-				float facing = glm::dot(normal, -down);
-				if(accepted && facing > 1e-4f && glm::dot(normal, previousNormal) >= rBody.snapMinNormalY)
-				{
-					float travel = std::max(0.0f, std::min(distance - GroundRayBackoff, distance - rCapsules_[0].radius / facing));
-
-					/*
-					PhysicsBody::snapBlockedByWall, hypothesis (the game's snap sweep, decode in STH2005_COLLISION.md, not verified): the move of travel along down is tried in steps no longer than the smallest radius with the move's push-out, only to find out
-					whether a wall or ceiling (a push that is not a walkable floor) stops it before a floor does. The trial leaves nothing behind: position, the body and the interactions are restored, and the snap below is done as without the flag. If a wall
-					stopped it, the body is not on the floor after the move (grounded stays false, the position is the move's end).
-					*/
-					bool blocked = false;
-					if(rBody.snapBlockedByWall && travel > 1e-6f && smallest > 0.0f)
-					{
-						glm::vec3 positionBeforeTrial = position;
-						Physics::PhysicsBody bodyBeforeTrial = rBody;
-						size_t interactionsBeforeTrial = interactions.size();
-						int trialSteps = std::clamp(static_cast<int>(std::ceil(travel / smallest)), 1, MaxMoveSteps);
-						for(int s = 0; s < trialSteps && !blocked; s++)
-						{
-							Physics::PhysicsBody& rTrial = Globals::Physics::bodies[bodyId];
-							rTrial.grounded = false;
-							rTrial.touchingWall = false;
-							before = position;
-							position += down * (travel / static_cast<float>(trialSteps));
-							pushOut();
-							blocked = rTrial.touchingWall;
-							if(!blocked && rTrial.grounded) break;
-						}
-						position = positionBeforeTrial;
-						rBody = bodyBeforeTrial;
-						interactions.resize(interactionsBeforeTrial);
-					}
-					if(!blocked)
-					{
-						position += down * travel;
-						rBody.grounded = true;
-						rBody.groundNormal = normal;
-						rBody.groundSurface = areaId;
-					}
-				}
-			}
+			rBody.grounded = false;
+			rBody.touchingWall = false;
+			before = position;
+			position += rDirection_ * (length_ / static_cast<float>(trialSteps));
+			pushOut();
+			blocked = rBody.touchingWall;
+			if(!blocked && rBody.grounded) break;
 		}
+		position = positionBeforeTrial;
+		rBody = bodyBeforeTrial;
+		interactions.resize(interactionsBeforeTrial);
+		return blocked;
+	};
+	if(Globals::Physics::bodies[bodyId].snapByGame)
+	{
+		GroundSnap snap{bodyId, position, delta, rCapsules_[0].center, rCapsules_[0].radius, rCapsules_[0].behavior, wasGrounded, previousNormal, stoppedBeforeFloor};
+		gameSnapToGround(snap);
+		position = snap.position;
 	}
 
 	rEntity.stagingPosition = position;

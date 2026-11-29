@@ -273,6 +273,9 @@ struct Editor
 		bool isCamera = false;
 		/* A plain entity (no prefab, no camera: Add empty entity); entity holds its state. */
 		bool isPlain = false;
+		/* A plain entity that carries a sky module (Add sky): the copy gets one too (addSky), enabled or not as the copied one is. */
+		bool hasSky = false;
+		bool skyEnabled = true;
 		/* The HubWorld owns the copy's entity (a plain or prefab entity of the HubWorld tab), not the level. */
 		bool hubWorld = false;
 		std::string name;

@@ -67,7 +67,7 @@ private:
 
 	char newFolderName[48] = "Folder";
 
-	/* The name popup of "Add empty entity" (creating 1) and "Add camera" (2): the name being typed. */
+	/* The name popup of "Add empty entity" (creating 1) and "Add camera" (2) and "Add sky" (3): the name being typed. */
 	int creating = 0;
 	char newEntityName[64] = "";
 };

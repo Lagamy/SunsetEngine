@@ -117,6 +117,12 @@ void InspectorPanel::draw(PoolId selected_)
 			this->drawCamera(selected_);
 			ImGui::EndTabItem();
 		}
+		if(rEntity.skyId != UninitializedPoolId && ImGui::BeginTabItem("Sky"))
+		{
+			ImGui::Checkbox("Enabled", &Globals::Game::skies[rEntity.skyId].enabled);
+			ImGui::TextWrapped("The sky is drawn behind everything while an enabled sky exists. It has no other settings yet; the entity's position does not matter.");
+			ImGui::EndTabItem();
+		}
 		ImGui::EndTabBar();
 	}
 	ImGui::End();
@@ -1118,7 +1124,7 @@ void InspectorPanel::drawPhysics(PoolId entityId_)
 	ImGui::Text("Staging: %.2f, %.2f, %.2f", rEntity.stagingPosition.x, rEntity.stagingPosition.y, rEntity.stagingPosition.z);
 	ImGui::Text("Grounded: %s, normal %.2f, %.2f, %.2f", rBody.grounded ? "yes" : "no", rBody.groundNormal.x, rBody.groundNormal.y, rBody.groundNormal.z);
 	ImGui::Text("Touching wall: %s, normal %.2f, %.2f, %.2f", rBody.touchingWall ? "yes" : "no", rBody.wallNormal.x, rBody.wallNormal.y, rBody.wallNormal.z);
-	ImGui::Text("Snap: distance %.2f, by ray %s, radius %.2f", rBody.snapDistance, rBody.snapByRay ? "yes" : "no", rBody.snapRadius);
+	ImGui::Text("Snap: distance %.2f, by the game's probe %s", rBody.snapDistance, rBody.snapByGame ? "yes" : "no");
 	ImGui::Text("Moves by mean velocity: %s", rBody.moveByMeanVelocity ? "yes" : "no");
 }
 
@@ -1214,19 +1220,14 @@ void InspectorPanel::drawFields(PoolId entityId_, PoolId behaviorId_)
 }
 
 /*
-The behaviours in the order they run each gameplay tick, in two boxes: "This entity" (Remove takes one off this entity; Remove from all takes it off every entity of the prefab) and, for an entity made from a prefab, "Every entity of <prefab>"
-(what the editor gave to or took from all of them, which new entities get too). Each box has an Add combo and takes a script dropped on it.
+The entity's behaviour list in a box: each row can be dragged onto another row to move it there (nothing restarts); Remove takes it off; for an entity made from a prefab
+"Remove from all" takes it off every entity of the prefab. The box has an Add combo and takes a script dropped on it.
 */
-void InspectorPanel::drawBehaviour(PoolId entityId_)
+void InspectorPanel::drawBehaviourList(PoolId entityId_)
 {
 	PoolId prefabId = getEntity(entityId_).prefabId;
 	PrefabScope scope = scopeOf(this->allLevels, prefabId);
 	const auto& rTypes = Globals::Game::entityBehaviorTypes;
-
-	ImGui::TextDisabled("Drag a script from the Assets tab onto a box to add its behaviours.");
-	if(!this->message.empty()) ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s", this->message.c_str());
-
-	ImGui::TextUnformatted("This entity, in running order:");
 	ImGui::BeginChild("EntityBehaviours", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
 	std::vector<PoolId> ids;
 	if(getEntity(entityId_).behaviorSetId != UninitializedPoolId) ids = Globals::Game::entityBehaviors[getEntity(entityId_).behaviorSetId].behaviorIds;
@@ -1234,7 +1235,29 @@ void InspectorPanel::drawBehaviour(PoolId entityId_)
 	for(uint32_t i = 0; i < ids.size(); i++)
 	{
 		ImGui::PushID(static_cast<int>(i));
-		ImGui::Text("%s%s", rTypes.names[ids[i].id].c_str(), rTypes[ids[i]].scriptFunction != 0 ? " (script)" : "");
+		std::string label = std::format("{}{}", rTypes.names[ids[i].id], rTypes[ids[i]].pBehave == nullptr ? " (script)" : "");
+		ImGui::Selectable(label.c_str(), false, 0, ImVec2(ImGui::GetContentRegionAvail().x * 0.5f, 0.0f));
+		if(ImGui::BeginDragDropSource())
+		{
+			ImGui::SetDragDropPayload("BEHROW", &i, sizeof(i));
+			ImGui::TextUnformatted(label.c_str());
+			ImGui::EndDragDropSource();
+		}
+		if(ImGui::BeginDragDropTarget())
+		{
+			if(const ImGuiPayload* pPayload = ImGui::AcceptDragDropPayload("BEHROW"))
+			{
+				uint32_t from = *static_cast<const uint32_t*>(pPayload->Data);
+				if(from != i && from < ids.size())
+				{
+					std::vector<PoolId>& rList = Globals::Game::entityBehaviors[getEntity(entityId_).behaviorSetId].behaviorIds;
+					PoolId moved = rList[from];
+					rList.erase(rList.begin() + from);
+					rList.insert(rList.begin() + i, moved);
+				}
+			}
+			ImGui::EndDragDropTarget();
+		}
 		ImGui::SameLine();
 		if(ImGui::SmallButton("Remove")) removeEntityBehavior(entityId_, ids[i]);
 		if(prefabId != UninitializedPoolId)
@@ -1251,6 +1274,23 @@ void InspectorPanel::drawBehaviour(PoolId entityId_)
 	if(picked != UninitializedPoolId) this->giveBehaviour(entityId_, false, picked);
 	ImGui::EndChild();
 	this->acceptScript(entityId_, false);
+}
+
+/*
+The behaviours of the entity (drawBehaviourList) and, for an entity made from a prefab, "Every entity of <prefab>"
+(what the editor gave to or took from all of them, which new entities get too). Each box has an Add combo and takes a script dropped on it.
+*/
+void InspectorPanel::drawBehaviour(PoolId entityId_)
+{
+	PoolId prefabId = getEntity(entityId_).prefabId;
+	PrefabScope scope = scopeOf(this->allLevels, prefabId);
+	const auto& rTypes = Globals::Game::entityBehaviorTypes;
+
+	ImGui::TextDisabled("Drag a script from the Assets tab onto a box to add its behaviours.");
+	if(!this->message.empty()) ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s", this->message.c_str());
+
+	ImGui::TextUnformatted("This entity, in running order:");
+	this->drawBehaviourList(entityId_);
 
 	if(prefabId != UninitializedPoolId)
 	{

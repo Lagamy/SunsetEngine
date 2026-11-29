@@ -250,10 +250,18 @@ void EntityListPanel::drawEntities()
 		ImGui::OpenPopup("NewEntityName");
 	}
 
-	/* The name popup of both buttons: Enter or Create makes the entity at the editor camera's position, in the current level (in the HubWorld's Entities subtab, owned by the HubWorld), selected and undoable. An empty name is not accepted. */
+	ImGui::SameLine();
+	if(ImGui::Button("Add sky"))
+	{
+		this->creating = 3;
+		std::snprintf(this->newEntityName, sizeof(this->newEntityName), "Sky");
+		ImGui::OpenPopup("NewEntityName");
+	}
+
+	/* The name popup of the buttons: Enter or Create makes the entity at the editor camera's position, in the current level (in the HubWorld's Entities subtab, owned by the HubWorld), selected and undoable. An empty name is not accepted. */
 	if(ImGui::BeginPopup("NewEntityName"))
 	{
-		ImGui::TextUnformatted(this->creating == 1 ? "Entity name" : "Camera name");
+		ImGui::TextUnformatted(this->creating == 1 ? "Entity name" : (this->creating == 2 ? "Camera name" : "Sky name"));
 		if(ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
 		bool enter = ImGui::InputText("##newEntityName", this->newEntityName, sizeof(this->newEntityName), ImGuiInputTextFlags_EnterReturnsTrue);
 		if((ImGui::Button("Create") || enter) && this->newEntityName[0] != '\0')
@@ -263,6 +271,11 @@ void EntityListPanel::drawEntities()
 			if(this->creating == 1)
 			{
 				id = addEntity(this->newEntityName, position);
+				editor.adoptEntity(id, editor.hubWorldEntities);
+			}
+			else if(this->creating == 3)
+			{
+				id = addSky(this->newEntityName, position);
 				editor.adoptEntity(id, editor.hubWorldEntities);
 			}
 			else id = editor.addLevelCamera(this->newEntityName, position, UninitializedPoolId, editor.hubWorldEntities);

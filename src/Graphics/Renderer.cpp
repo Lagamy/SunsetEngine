@@ -4,7 +4,6 @@
 #include "Globals.h"
 #include "API.h"
 #include "Shader.h"
-#include "SAInstance.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
 #include <array>
@@ -37,9 +36,9 @@ void Renderer::init()
     glViewport(0, 0, Globals::App::windowWidth, Globals::App::windowHeight);
 
 	shaders.add("Default", "Default");
+	shaders.add("Sky", "Sky");
+	glCreateVertexArrays(1, &this->skyVAO);
 
-	glCreateBuffers(1, &this->boneBuffer);
-	glNamedBufferStorage(this->boneBuffer, MaxSkinBones * sizeof(glm::mat4), nullptr, GL_DYNAMIC_STORAGE_BIT);
 
 	/*
 	Debug floor: a grey 40 x 40 quad in the XZ plane at y = 0, centered on the origin, as a reference
@@ -72,6 +71,8 @@ void Renderer::run(Camera& rCamera_, bool clearColor_)
 	// bind cameras UBO to binding = 0 (matches shader); must happen before drawing
 	glBindBufferBase(GL_UNIFORM_BUFFER, 0, rCamera_.UBOId);
 	cameraFacing = glm::transpose(glm::mat3(rCamera_.view));
+
+	drawSky();
 
 	/* The debug floor is not drawn while a level is shown. */
 	// Shader& rDefaultShader = getShaderByName("Default");
@@ -176,10 +177,37 @@ void Renderer::runAll(Camera* pEditorCamera_)
 	}
 }
 
-void Renderer::destroy() 
+/*
+One triangle of three vertices made in the vertex shader from gl_VertexID (the "giant triangle": it covers the screen
+and the part outside is clipped, with no diagonal seam as a quad has). The camera comes from the UBO at binding 0,
+already bound by run. The rest of the state is put back after.
+*/
+void Renderer::drawSky()
+{
+	/* The sky is drawn only while an enabled sky exists, i.e. a level (or a script) has an entity with the sky module. */
+	bool anySky = false;
+	for(uint32_t i = 0; i < Globals::Game::skies.objects.size(); i++)
+	{
+		if(Globals::Game::skies.alive[i] && Globals::Game::skies.objects[i].enabled) { anySky = true; break; }
+	}
+	if(!anySky) return;
+	Shader& rSkyShader = getShaderByName("Sky");
+	glUseProgram(rSkyShader.id);
+	glDisable(GL_CULL_FACE);
+	glDisable(GL_DEPTH_TEST);
+	glDepthMask(GL_FALSE);
+	glBindVertexArray(this->skyVAO);
+	glDrawArrays(GL_TRIANGLES, 0, 3);
+	glBindVertexArray(0);
+	glDepthMask(GL_TRUE);
+	glEnable(GL_DEPTH_TEST);
+	glEnable(GL_CULL_FACE);
+}
+
+void Renderer::destroy()
 {
 	destroyGameGraphics();
-	glDeleteBuffers(1, &this->boneBuffer); 
+	glDeleteVertexArrays(1, &this->skyVAO);
 	basicMeshes.clear(); 
 	textures.clear();
 	shaders.clear(); 

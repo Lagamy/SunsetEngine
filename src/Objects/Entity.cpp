@@ -321,7 +321,7 @@ void Entity::draw(const std::array<glm::vec4, 6>& rPlanes_, const glm::vec3& rCa
 	Graphics::renderStats.entitiesDrawn++;
 	if(this->isExternalOnly())
 	{
-		this->pOverrideModel->draw(this->externalShaderId, false, this->transform, this->pExternalTexture);
+		this->pOverrideModel->draw(this->externalShaderId, this->transform, this->pExternalTexture);
 		return;
 	}
 	this->drawInstance();
@@ -370,6 +370,11 @@ void Entity::destroy()
 			}
 		}
 		this->cameraId = UninitializedPoolId;
+	}
+	if(this->skyId != UninitializedPoolId)
+	{
+		Globals::Game::skies.remove(this->skyId);
+		this->skyId = UninitializedPoolId;
 	}
 	if(this->stateId != UninitializedPoolId)
 	{

@@ -1,4 +1,6 @@
 #pragma once
+#include "PoolId.h"
+#include <vector>
 
 /*
 The fixed-step simulation: the entity behaviours (EntityBehavior.h), then the physics and the collision system, once per gameplay tick, and the removal of the entities marked for destroy at the start of every tick
@@ -37,8 +39,11 @@ struct GameplaySystem
 
 	void update(float frameDeltaTime_);
 
-	/* Removes the entities marked for destroy; the first thing a tick does. */
+	/* Calls the behaviours' onDestroy for the entities marked for destroy and removes them; the first thing a tick does. */
 	void destroyedCleanUp();
+
+	/* Calls the behaviours' onDestroy for the entities that still exist; whatever removes entities during play (destroyedCleanUp, a level unload or reset) calls it first, while all of them are still there. A copy of the list: a script runs. */
+	void callDestroys(std::vector<PoolId> entityIds_);
 
 	/* One tick: every entity's previous position is kept, then every behaviour of every entity that has some and is active (cullFarEntities) runs once, then the physics and the collision system. */
 	void tick();

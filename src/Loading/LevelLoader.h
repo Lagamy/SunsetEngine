@@ -57,29 +57,18 @@ namespace Loading
     void saveSourceLevel(PoolId levelId_);
 
     /*
-    What the editor's File > New level asks for; a field left empty is not written. "sadx" needs landTableRel, landTableOffset and textures (the .gvm); "sth2005" needs sections (comma separated) and textures (the texture .one) with txd; "gltf" needs model (a .gltf/.glb) and may have collisions (comma separated .gltf/.glb files); both are imported into the level's folder (GLTFImport.h), the files are not needed afterwards,
-    and uses none of the disc fields below it. placementFiles is comma separated. The tables are names LevelLoader.cpp knows. Everything else of the format (skippedTextures, skippedEntries, position) is written by hand in the file.
+    What the editor's File > New level asks for, which makes a glTF level (a game's own levels are written by hand): model is a .gltf/.glb, collisions may name more (comma separated .gltf/.glb files, left empty for none). Both are imported into the level's folder (GLTFImport.h); the files are not needed afterwards.
     */
     struct NewLevelFile
     {
         std::string name;
-        std::string engine = DefaultLevelEngine;
-        std::string shader = gameShaderName(DefaultSourceEngine);
-        std::string landTableRel;
-        std::string landTableOffset;
-        std::string textures;
-        std::string txd;
-        std::string sections;
-        std::string placementFiles;
-        std::string entityTable;
-        std::string typeNames;
         std::string model;
         std::string collisions;
     };
 
     /*
-    Makes the level's folder and writes Assets/Levels/<name>/<name>.json and Levels/<name>/<name>.json of the source tree from the fields; loadLevel can then load it (it is not loaded here, so a wrong disc path shows when it is). Throws std::runtime_error
-    if the name is empty or has anything but letters, digits, '_' and '-', if a level of that name already exists, if a required field of the engine is empty or the engine is not "sadx" / "sth2005" / "gltf", or if a file can't be written.
+    Makes the level's folder and writes Assets/Levels/<name>/<name>.json and Levels/<name>/<name>.json of the source tree from the fields; loadLevel can then load it (it is not loaded here). Throws std::runtime_error
+    if the name is empty or has anything but letters, digits, '_' and '-', if a level of that name already exists, if the model is empty, or if a file can't be read or written.
     */
     void createLevelFile(const NewLevelFile& rLevel_);
 

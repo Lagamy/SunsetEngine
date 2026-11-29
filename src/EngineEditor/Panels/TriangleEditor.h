@@ -20,7 +20,7 @@ struct BasicMesh;
 /*
 The editing the HubWorld tab's Geometry and Collision subtabs share (GeometryPanel and CollisionPanel derive from it): picking vertices, edges and faces of one open triangle surface (TriangleSurface: a level mesh, an entity's mesh, a level's collision), box selection, the Move gizmo on the selection, deleting, drawing triangles and extruding edges, merging, undo / redo, the keys and the overlay. What is specific is a panel's: which surface is open and where it is in the world (surface, placement), what to do after a change (commit: upload the mesh, make the live collision again), what lies under a click (openUnderCursor), the tab's header, extra buttons, footer and save.
 The user's description of the controls is in docs/ARCHITECTURE.md ("Geometry subtab" and the paragraphs that follow it; the Collision subtab has them all).
-Transform / Create / Faces tabs: left click picks (Shift toggles, Ctrl adds), left drag a box picks (Shift or Ctrl adds), right click takes one out, right drag a box takes out what is in it; Alt + right looks around, the middle button turns the camera about the open surface (Editor::processInputs), keys 1-6 align the view (orthographic). The Move gizmo moves the selection (a corner let go near a vertex or an edge merges into it, green; hold Ctrl to keep apart). Create: left click on a vertex starts a triangle, clicks add corners; E extrudes a picked edge (Triangle or Quad), Enter makes the faces; right click steps back / cancels, Esc discards, Q deselects, Delete deletes, I isolates, Shift+Z / Shift+Y undo / redo, Shift+S saves (Editor).
+Transform / Create / Faces tabs: in the Transform and Faces tabs left click picks (Shift toggles, Ctrl adds), left drag a box picks (Shift or Ctrl adds), right click takes one out, right drag a box takes out what is in it (the Create tab has no picking); Alt + right looks around, the middle button turns the camera about the open surface (Editor::processInputs), keys 1-6 align the view (orthographic). The Move gizmo moves the selection (a corner let go near a vertex or an edge merges into it, green; hold Ctrl to keep apart). Create: left click on a vertex starts a triangle, clicks add corners; in Edge / Face mode E extrudes the edge nearest the cursor (light red; Triangle or Quad), Enter makes the faces and starts the next extrusion from the new faces; right click steps back / cancels, Esc discards, Q drops an unfinished triangle, Delete deletes, I isolates, Shift+Z / Shift+Y undo / redo, Shift+S saves (Editor).
 Drawing is ImGui's background draw list (no depth test), like the Gizmo.
 */
 struct TriangleEditor
@@ -140,7 +140,8 @@ protected:
 	bool cancelExtrusion();
 	void connect(const glm::vec3& rCameraFront_);
 	/* E: from each picked edge (Edge mode, or two picked vertices) the new vertices of extrudeKind, waiting for Enter (pendingFaces); with only vertices picked, a new vertex beside each. The new vertices become the selection. */
-	void extrude();
+	/* E (Create tab, Edge or Face mode): starts an extrusion from the edge nearest the cursor (hoverEdge), or from pSides_ when given (chaining, switching the kind). */
+	void extrude(const std::vector<std::pair<uint32_t, uint32_t>>* pSides_ = nullptr);
 	/* Merging: a vertex that is moved or made (the movers) within mergePixels of another vertex or of an edge (not one of the movers, not a side an extrusion starts from) is merged into it: it goes to its position (vertices at one position are one corner); onto an edge the faces of the edge are split there. findMerges lists these (empty while mergeOff); applyMerges does them; edgeAt tells whether the surface has an edge between two positions (the sides that merge show green). */
 	struct Merge
 	{
@@ -193,6 +194,17 @@ protected:
 		bool quad;
 	};
 	std::vector<Extrusion> pendingFaces;
+
+	/* The Create tab's Edge and Face modes point at an edge, no picking: the edge nearest the cursor (in Face mode: of the face under it) is found every frame (update) and drawn light red (drawOverlay); E extrudes it. */
+	bool hasHoverEdge = false;
+	std::pair<uint32_t, uint32_t> hoverEdge{0, 0};
+	/* The mode the Create tab was in when E started an extrusion (it is Vertex while the new vertices are selected for the gizmo); put back when no extrusion is pending any more. -1 = none. */
+	int modeBefore = -1;
+	/* The outer sides of the faces the last Enter made, and which of them the chained extrusion starts from; Tab goes to the next (the extrusion is made again from it). Empty when the extrusion was not a chained one or the chain ended (Esc, right click). */
+	std::vector<std::pair<uint32_t, uint32_t>> chainSides;
+	size_t chainIndex = 0;
+	void restoreMode();
+	void endPending();
 
 	/* The pending extrusion follows the cursor (followCursor): the new vertices' positions when it started (followStart), where the cursor's ray met the plane then (followCursor0, world, once followReady), and whether it is still following (a left click ends it). beginFollow takes the positions as they are now. */
 	bool following = false;

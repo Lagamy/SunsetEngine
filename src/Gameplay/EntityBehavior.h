@@ -13,20 +13,26 @@ struct EntityBehavior
 {
 	void (*pBehave)(PoolId entityId_) = nullptr;
 
-	/* A behaviour written in a script has no pBehave: scriptFunction is the Lua registry reference of its function (Scripting.h), called with the entity's handle. 0 = none. */
-	int scriptFunction = 0;
+	/*
+	A behaviour declared in a script (sf.behavior) has no pBehave: these are the Lua registry references of its functions (sf.functions), each called with the entity's handle. 0 = empty, nothing to call. onStart runs once
+	per entity, before its first onUpdate; onUpdate every tick; onDestroy, if onStart has run on the entity, before it is removed: by sf.destroy (not in the editor) or with its level, on an unload or a reset (a reset in place only for the entities it makes again; the editor's Stop too). Not at shutdown, nor when only the behaviour is taken off.
+	*/
+	int onStartFunction = 0;
+	int onUpdateFunction = 0;
+	int onDestroyFunction = 0;
 
-	/* A script behaviour: the file that registered it (sf.behavior), as the Lua chunk name without the '@' ("Assets/Scripts/sadx/objects.lua"), so the editor can offer a dropped script's behaviours. Empty otherwise. */
+	/* A script behaviour: the file that declared it (sf.behavior), as the Lua chunk name without the '@' ("Assets/Scripts/sadx/objects.lua"), so the editor can offer a dropped script's behaviours. Empty otherwise. */
 	std::string sourceFile;
 
-	/* A script behaviour's declared fields (sf.behavior's third argument), in the order the inspector lists them. Before the behaviour's first call on an entity Scripting::callBehavior writes each into the entity's sf.state table: the value the editor set (Entity::externals) or the default. */
+	/* A script behaviour's declared fields (sf.fields), in the order the inspector lists them. Before the behaviour's first call on an entity Scripting::callBehavior writes each into the entity's sf.state table: the value the editor set (Entity::externals) or the default. */
 	std::vector<ExternalField> fields;
 };
 
 /*
 The behaviours one entity has, stacked in the order they were given, run in that order: one record per entity that has any, stored in Globals::Game::entityBehaviors (a Pool, so the GameplaySystem walks
 exactly the entities with behaviours and never looks at the others). The record is what feeds a behaviour its entity (entityId); the entity holds the record's id (Entity::behaviorSetId) like its other handles
-and removes the record when it is destroyed. behaviorIds are PoolIds of Globals::Game::entityBehaviorTypes.
+and removes the record when it is destroyed. behaviorIds are PoolIds of Globals::Game::entityBehaviorTypes. The list is edited in the Inspector's Behaviour tab (drag to reorder) and saved in levels (an edit entry of a level's own entity has
+"order" for a reordered list).
 */
 struct EntityBehaviorSet
 {

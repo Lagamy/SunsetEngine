@@ -2,8 +2,9 @@
 #include <string>
 #include <glm/glm.hpp>
 #include "PoolId.h"
+#include "Constants.h"
 
-/* The kinds of value a script behaviour can declare as a field (sf.behavior's third argument): the inspector shows a widget for each; entity, prefab and level are set by drag and drop. */
+/* The kinds of value a script behaviour can declare as a field (sf.fields): the inspector shows a widget for each; entity, prefab and level are set by drag and drop. */
 enum class ExternalType
 {
 	Number,

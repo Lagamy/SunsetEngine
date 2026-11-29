@@ -24,14 +24,14 @@
 /*
 The global table `sf`: what a script can ask of the engine. Every function is a thin wrapper over the engine's own API (API.h and the pools), written to stay simple; each one that takes an entity fails with a Lua
 error if the handle is of an entity that is gone. Vectors are three numbers (x, y, z) both ways. Angles are in BAMS (65536 = a turn) where the games use them. The list, grouped:
-- time and game: tickRate(), tickTime(), rings(), setRings(n), debugMode(), key(name), cameraForward(), followCamera(e)
+- time and game: tickRate(), tickTime(), debugMode(), key(name), cameraForward(), followCamera(e)
 - animation: animate(e, name [, framesPerGameFrame]) (Sonic's motions by name: stand, walk, speedwalk, jog, run, sprint, brake, turnAround, springFall, fall, landing, damage, jump and roll (curled model), standAlt, landFall, waitA, waitB, waitBack (waitA backwards: give it a negative rate), rollEnd, ball (jumpball model); for a Shadow entity: stand, walk, run, jump, jumpB (play once), jumpC, fall, brake, damage, skate, highSkate; it loops), pose(e, {{name, frame, weight}, ...}), setAnimationScaleMode(n), setAnimationEulerOrder(n), motionRange(e, name) and bone(e, name) (a Shadow entity's mixed pose, see below), lowestPoint(e) (the lowest y of a Shadow entity's vertices, posed and at rest), blink(e, name | false) (draws that animation in place of the animate one while it is on; the animate one keeps its own clock)
 - entities: exists(e), name(e), position(e), setPosition(e, x, y, z), moveTo(e, x, y, z), turnY(e, radians), orient(e, yaw, nx, ny, nz), setModelTransform(e [, tx, ty, tz, rotZ, sx, sy, sz]), destroy(e), state(e), axis(e, x, y, z), setUncullable(e, bool), postEvent(name, e [, x, y, z]), setDashTrail(e, bool) (the jump dash ribbon, Graphics::DashTrail), setEffectBall(e, kind, bool) (Shadow's effect balls, Graphics::EffectBalls; kind "jumpA", "dashB" or "fallB"), spawnDashSphere(kind, e, dx, dy, dz [, heading [, nx, ny, nz]]) (SADX Sonic's homing burst, aura and spin dash charge sphere, Graphics::DashSpheres; kind "burst", "aura" or "charge"), spawnDashTrail(e, dx, dy, dz) (one tick's segment of SADX Sonic's roll / homing trail from the entity's centre, Graphics::SonicTrail)
-- bodies (an entity with a physics): hasBody(e), velocity(e), setVelocity(e, x, y, z), setGroundSnap(e, distance), setGroundSnapMode(e, {ray, radius, minNormalY, blockedByWall, whileRising}), setMeanVelocityMove(e, on), setFaceContact(e, on), setWeight(e, w), grounded(e), groundNormal(e), groundSurface(e), groundGap(e, maxGap), touchingWall(e), wallNormal(e)
-- behaviours: behavior(name, fn [, fields]) (fields = {name = {type = "number" | "bool" | "string" | "vec3" | "entity" | "prefab" | "level", default = v, external = bool}}: written into sf.state(e) before the first call; the external ones are set per entity in the editor's Inspector; a prefab field holds the prefab's name, an entity field a handle or sf.none, a vec3 {x, y, z}), give(e, name), prefabBehavior(prefabName, fn) (fn(entity, placement) is called for every entity made from that prefab, prefabName like "SADX/SPRING"; placement is the SET record {type, rotation, position, scale} or nil)
+- bodies (an entity with a physics): hasBody(e), velocity(e), setVelocity(e, x, y, z), setGroundSnap(e, distance), setMeanVelocityMove(e, on), setFaceContact(e, on), setWeight(e, w), grounded(e), groundNormal(e), groundSurface(e), groundGap(e, maxGap), touchingWall(e), wallNormal(e)
+- behaviours: behavior(name) (declares one and returns its handle; onStart, onUpdate and onDestroy are empty and it has no fields), fields(behaviour, {name = {type = "number" | "bool" | "string" | "vec3" | "entity" | "prefab" | "level", default = v, external = bool}}) (written into sf.state(e) before onStart; the external ones are set per entity in the editor's Inspector; a prefab field holds the prefab's name, an entity field a handle or sf.none, a vec3 {x, y, z}), functions(behaviour, {onStart = fn(e), onUpdate = fn(e), onDestroy = fn(e)}) (fills in the ones named; when each runs: EntityBehavior.h), give(e, name), prefabBehavior(prefabName, fn) (fn(entity, placement) is called for every entity made from that prefab, prefabName like "SADX/SPRING"; placement is the SET record {type, rotation, position, scale} or nil)
 - collision: onTouch(name, fn), tag(name), collisionBehavior(name, {tags, collidesWith, interactions, fields}), setShapeBehavior(e, behavior)
-- setup: spawn(prefabName, x, y, z) (makes an entity from a prefab by its name, "SADX/SPRING", "Global/Bullet"; returns it), loadLevel(name) (the name of a Levels/<name>/ folder: "EmeraldCoast", "Stg0100", "Stg0000"; loads that level alone and returns it), loadHubWorld([name]) (every level of HubWorld.json at its place; returns the active one, the name given or the first entry), unloadLevel(level) (done at the start of the next tick), levelExists(level), levels() (every level's handle, in a table), levelName(level), resetLevel(level) (destroyed and built again from its recipe at the start of the next tick), spawnPlayer(character, x, y, z) ("sonic", "shadow"; returns the entity, which the script then attaches), setCamera(x, y, z)
-- scripts: include(path), rotateBamsZXY(x, y, z, az, ax, ay), none
+- setup: spawn(prefabName, x, y, z) (makes an entity from a prefab by its name, "SADX/SPRING", "Global/Bullet"; returns it), loadLevel(name) (the name of a Levels/<name>/ folder: "EmeraldCoast", "Stg0100", "Stg0000"; loads that level alone and returns it), loadHubWorld([name]) (every level of HubWorld.json at its place; returns the active one, the name given or the first entry), unloadLevel(level) (done at the start of the next tick; loadLevel and loadHubWorld can't be called from an onDestroy), levelExists(level), levels() (every level's handle, in a table), levelName(level), resetLevel(level) (destroyed and built again from its recipe at the start of the next tick), spawnPlayer(character, x, y, z) ("sonic", "shadow"; returns the entity, which the script then attaches), setCamera(x, y, z)
+- scripts: include(path), none
 */
 namespace Scripting
 {
@@ -43,7 +43,7 @@ PoolId checkEntity(lua_State* pLua_, int arg_)
 	return id;
 }
 
-static Physics::PhysicsBody& checkBody(lua_State* pLua_, int arg_)
+Physics::PhysicsBody& checkBody(lua_State* pLua_, int arg_)
 {
 	PoolId id = checkEntity(pLua_, arg_);
 	const Entity& rEntity = Globals::Game::entities[id];
@@ -76,18 +76,6 @@ static int tickTime(lua_State* pLua_)
 {
 	lua_pushnumber(pLua_, Globals::Game::gameplaySystem.tickTime());
 	return 1;
-}
-
-static int rings(lua_State* pLua_)
-{
-	lua_pushinteger(pLua_, Globals::Game::rings);
-	return 1;
-}
-
-static int setRings(lua_State* pLua_)
-{
-	Globals::Game::rings = static_cast<int>(luaL_checkinteger(pLua_, 1));
-	return 0;
 }
 
 static int debugMode(lua_State* pLua_)
@@ -258,24 +246,6 @@ static int grounded(lua_State* pLua_)
 	return 1;
 }
 
-/* setGroundSnapMode(e, {ray = bool, radius = number, minNormalY = number, blockedByWall = bool, whileRising = bool}): how the snap finds the ground (PhysicsBody::snapByRay, snapRadius, snapMinNormalY, snapBlockedByWall, snapWhileRising); a field left out keeps its value. */
-static int setGroundSnapMode(lua_State* pLua_)
-{
-	Physics::PhysicsBody& rBody = checkBody(pLua_, 1);
-	luaL_checktype(pLua_, 2, LUA_TTABLE);
-	if(lua_getfield(pLua_, 2, "ray") != LUA_TNIL) rBody.snapByRay = lua_toboolean(pLua_, -1) != 0;
-	lua_pop(pLua_, 1);
-	if(lua_getfield(pLua_, 2, "radius") != LUA_TNIL) rBody.snapRadius = static_cast<float>(luaL_checknumber(pLua_, -1));
-	lua_pop(pLua_, 1);
-	if(lua_getfield(pLua_, 2, "minNormalY") != LUA_TNIL) rBody.snapMinNormalY = static_cast<float>(luaL_checknumber(pLua_, -1));
-	lua_pop(pLua_, 1);
-	if(lua_getfield(pLua_, 2, "blockedByWall") != LUA_TNIL) rBody.snapBlockedByWall = lua_toboolean(pLua_, -1) != 0;
-	lua_pop(pLua_, 1);
-	if(lua_getfield(pLua_, 2, "whileRising") != LUA_TNIL) rBody.snapWhileRising = lua_toboolean(pLua_, -1) != 0;
-	lua_pop(pLua_, 1);
-	return 0;
-}
-
 /* setWeight(e, w): the share of the global gravity the body gets (0 = none: a script that applies its own). */
 static int setWeight(lua_State* pLua_)
 {
@@ -290,7 +260,7 @@ static int setMeanVelocityMove(lua_State* pLua_)
 	return 0;
 }
 
-/* setFaceContact(e, on): whether the body's push-out touches triangles only by their face, as SADX Sonic's does (PhysicsBody::contactByFace). */
+/* setFaceContact(e, on): whether the body's push-out touches triangles only by their face, (PhysicsBody::contactByFace). */
 static int setFaceContact(lua_State* pLua_)
 {
 	checkBody(pLua_, 1).contactByFace = lua_toboolean(pLua_, 2) != 0;
@@ -342,7 +312,7 @@ static int wallNormal(lua_State* pLua_)
 /* ---- behaviours ---- */
 
 /*
-Reads the fields table of sf.behavior (the table at index tableIndex_): {name = {type = "number" | "bool" | "string" | "vec3" | "entity" | "prefab", default = value, external = bool}, ...}. The default of a vec3 is {x, y, z} (or x =, y =, z =);
+Reads the fields table of sf.fields (the table at index tableIndex_): {name = {type = "number" | "bool" | "string" | "vec3" | "entity" | "prefab", default = value, external = bool}, ...}. The default of a vec3 is {x, y, z} (or x =, y =, z =);
 an entity, prefab or level has none. The fields are sorted by name (a Lua table has no order), which is the order the inspector lists them in.
 */
 static std::vector<ExternalField> readFields(lua_State* pLua_, int tableIndex_)
@@ -353,12 +323,12 @@ static std::vector<ExternalField> readFields(lua_State* pLua_, int tableIndex_)
 	lua_pushnil(pLua_);
 	while(lua_next(pLua_, tableIndex_) != 0)
 	{
-		if(lua_type(pLua_, -2) != LUA_TSTRING || !lua_istable(pLua_, -1)) luaL_error(pLua_, "sf.behavior: the fields are {name = {type = ..., default = ..., external = ...}}.");
+		if(lua_type(pLua_, -2) != LUA_TSTRING || !lua_istable(pLua_, -1)) luaL_error(pLua_, "sf.fields: the fields are {name = {type = ..., default = ..., external = ...}}.");
 		ExternalField field;
 		field.name = lua_tostring(pLua_, -2);
-		if(lua_getfield(pLua_, -1, "type") != LUA_TSTRING) luaL_error(pLua_, "sf.behavior: the field '%s' needs a type.", field.name.c_str());
+		if(lua_getfield(pLua_, -1, "type") != LUA_TSTRING) luaL_error(pLua_, "sf.fields: the field '%s' needs a type.", field.name.c_str());
 		auto type = types.find(lua_tostring(pLua_, -1));
-		if(type == types.end()) luaL_error(pLua_, "sf.behavior: the field '%s' has the unknown type '%s' (number, bool, string, vec3, entity, prefab or level).", field.name.c_str(), lua_tostring(pLua_, -1));
+		if(type == types.end()) luaL_error(pLua_, "sf.fields: the field '%s' has the unknown type '%s' (number, bool, string, vec3, entity, prefab or level).", field.name.c_str(), lua_tostring(pLua_, -1));
 		field.type = type->second;
 		lua_pop(pLua_, 1);
 		if(lua_getfield(pLua_, -1, "external") != LUA_TNIL) field.external = lua_toboolean(pLua_, -1) != 0;
@@ -397,7 +367,7 @@ static std::vector<ExternalField> readFields(lua_State* pLua_, int tableIndex_)
 				break;
 			}
 			default:
-				luaL_error(pLua_, "sf.behavior: the field '%s' is an entity or prefab and has no default.", field.name.c_str());
+				luaL_error(pLua_, "sf.fields: the field '%s' is an entity or prefab and has no default.", field.name.c_str());
 			}
 		}
 		lua_pop(pLua_, 2);
@@ -407,40 +377,71 @@ static std::vector<ExternalField> readFields(lua_State* pLua_, int tableIndex_)
 	return fields;
 }
 
-/* Registers a behaviour under a name: fn(entity) is called once a tick for every entity that was given it. The same name again replaces the function. The optional third argument declares its fields (readFields): each is written into the entity's sf.state before the first call. */
+/* The file the calling chunk was loaded from (luaL_loadfile names a chunk "@<path>"), kept for the editor; empty if it was not loaded from one. */
+static std::string callerSourceFile(lua_State* pLua_)
+{
+	lua_Debug caller;
+	if(lua_getstack(pLua_, 1, &caller) && lua_getinfo(pLua_, "S", &caller) && caller.source != nullptr && caller.source[0] == '@') return caller.source + 1;
+	return "";
+}
+
+/* The script behaviour the handle at the argument names (sf.behavior returns it), a Lua error otherwise. */
+static EntityBehavior& checkBehavior(lua_State* pLua_, int arg_)
+{
+	PoolId id = fromHandle(luaL_checkinteger(pLua_, arg_));
+	Globals::Game::entityBehaviorTypes.isPoolIdValid(id);
+	return Globals::Game::entityBehaviorTypes[id];
+}
+
+/*
+behavior(name): declares the behaviour of that name and returns its handle. It has no fields, and its onStart, onUpdate and onDestroy are empty until sf.functions fills them. The same name again (the file loaded again)
+empties it the same way and keeps its PoolId, so the entities that have it keep it.
+*/
 static int behavior(lua_State* pLua_)
 {
 	const char* pName = luaL_checkstring(pLua_, 1);
-	luaL_checktype(pLua_, 2, LUA_TFUNCTION);
-	std::vector<ExternalField> fields;
-	if(!lua_isnoneornil(pLua_, 3))
-	{
-		luaL_checktype(pLua_, 3, LUA_TTABLE);
-		fields = readFields(pLua_, 3);
-	}
-	lua_pushvalue(pLua_, 2);
-	int reference = luaL_ref(pLua_, LUA_REGISTRYINDEX);
-
-	/* The file the calling chunk was loaded from (luaL_loadfile names a chunk "@<path>"), kept for the editor; empty if the caller is not a file. */
-	std::string sourceFile;
-	lua_Debug caller;
-	if(lua_getstack(pLua_, 1, &caller) && lua_getinfo(pLua_, "S", &caller) && caller.source != nullptr && caller.source[0] == '@') sourceFile = caller.source + 1;
-
+	if(lua_gettop(pLua_) > 1) return luaL_error(pLua_, "sf.behavior takes only a name; sf.fields and sf.functions fill the behaviour it returns.");
 	auto found = Globals::Game::entityBehaviorTypes.nameToId.find(pName);
-	if(found == Globals::Game::entityBehaviorTypes.nameToId.end())
+	PoolId id = found != Globals::Game::entityBehaviorTypes.nameToId.end() ? found->second : addEntityBehavior(pName, nullptr);
+
+	EntityBehavior& rBehavior = Globals::Game::entityBehaviorTypes[id];
+	for(int* pReference : {&rBehavior.onStartFunction, &rBehavior.onUpdateFunction, &rBehavior.onDestroyFunction})
 	{
-		PoolId id = addEntityBehavior(pName, nullptr);
-		Globals::Game::entityBehaviorTypes[id].scriptFunction = reference;
-		Globals::Game::entityBehaviorTypes[id].sourceFile = sourceFile;
-		Globals::Game::entityBehaviorTypes[id].fields = fields;
+		releaseFunction(*pReference);
+		*pReference = 0;
 	}
-	else
+	rBehavior.fields.clear();
+	rBehavior.sourceFile = callerSourceFile(pLua_);
+	lua_pushinteger(pLua_, toHandle(id));
+	return 1;
+}
+
+/* fields(behaviour, {name = {type = ..., default = ..., external = ...}}): declares the behaviour's fields (readFields), each written into the entity's sf.state before onStart; a second call replaces them. */
+static int fields(lua_State* pLua_)
+{
+	EntityBehavior& rBehavior = checkBehavior(pLua_, 1);
+	luaL_checktype(pLua_, 2, LUA_TTABLE);
+	rBehavior.fields = readFields(pLua_, 2);
+	return 0;
+}
+
+/* functions(behaviour, {onStart = fn(entity), onUpdate = fn(entity), onDestroy = fn(entity)}): fills in the functions the table names (see EntityBehavior); the others stay as they are. */
+static int setFunctions(lua_State* pLua_)
+{
+	EntityBehavior& rBehavior = checkBehavior(pLua_, 1);
+	luaL_checktype(pLua_, 2, LUA_TTABLE);
+	lua_pushnil(pLua_);
+	while(lua_next(pLua_, 2) != 0)
 	{
-		EntityBehavior& rBehavior = Globals::Game::entityBehaviorTypes[found->second];
-		if(rBehavior.scriptFunction != 0) luaL_unref(pLua_, LUA_REGISTRYINDEX, rBehavior.scriptFunction);
-		rBehavior.scriptFunction = reference;
-		rBehavior.sourceFile = sourceFile;
-		rBehavior.fields = fields;
+		if(lua_type(pLua_, -2) != LUA_TSTRING || !lua_isfunction(pLua_, -1)) return luaL_error(pLua_, "sf.functions: the functions are {onStart = fn, onUpdate = fn, onDestroy = fn}.");
+		std::string name = lua_tostring(pLua_, -2);
+		int* pReference = nullptr;
+		if(name == "onStart") pReference = &rBehavior.onStartFunction;
+		else if(name == "onUpdate") pReference = &rBehavior.onUpdateFunction;
+		else if(name == "onDestroy") pReference = &rBehavior.onDestroyFunction;
+		else return luaL_error(pLua_, "sf.functions: '%s' is not onStart, onUpdate or onDestroy.", name.c_str());
+		releaseFunction(*pReference);
+		*pReference = luaL_ref(pLua_, LUA_REGISTRYINDEX);
 	}
 	return 0;
 }
@@ -455,6 +456,7 @@ static int prefabBehavior(lua_State* pLua_)
 	return 0;
 }
 
+/* give(entity, name): stacks the behaviour on the entity (after the ones it has). */
 static int give(lua_State* pLua_)
 {
 	PoolId entityId = checkEntity(pLua_, 1);
@@ -466,14 +468,6 @@ static int give(lua_State* pLua_)
 }
 
 /* ---- collision ---- */
-
-/* The file the calling chunk was loaded from, as in behavior; empty if it was not loaded from one. */
-static std::string callerSourceFile(lua_State* pLua_)
-{
-	lua_Debug caller;
-	if(lua_getstack(pLua_, 1, &caller) && lua_getinfo(pLua_, "S", &caller) && caller.source != nullptr && caller.source[0] == '@') return caller.source + 1;
-	return "";
-}
 
 /* Registers the function at index_ under the name (Globals::Game::boundAreaFunctions); a name that is registered keeps its registry reference and gets the new function behind it. Returns the reference. */
 static int registerBoundAreaFunction(lua_State* pLua_, const std::string& rName_, int index_, const std::string& rSourceFile_)
@@ -665,6 +659,7 @@ The player's start position is the script's to choose (the real start of a stage
 */
 static int loadLevel(lua_State* pLua_)
 {
+	if(destroyRunning()) return luaL_error(pLua_, "sf.loadLevel can't be called from onDestroy.");
 	lua_pushinteger(pLua_, toHandle(Loading::loadLevelAlone(luaL_checkstring(pLua_, 1))));
 	return 1;
 }
@@ -674,6 +669,7 @@ Loads every level of Assets/HubWorld.json, each at its place (Loading::loadHubWo
 */
 static int loadHubWorld(lua_State* pLua_)
 {
+	if(destroyRunning()) return luaL_error(pLua_, "sf.loadHubWorld can't be called from onDestroy.");
 	lua_pushinteger(pLua_, toHandle(Loading::loadHubWorld(luaL_optstring(pLua_, 1, ""))));
 	return 1;
 }
@@ -785,20 +781,6 @@ static int include(lua_State* pLua_)
 	return 0;
 }
 
-/* A vector turned about z, then x, then y by angles in BAMS (65536 = a turn), the order the games' objects use (the matrix is Rz * Rx * Ry, as for the dash panel). */
-static int rotateBamsZXY(lua_State* pLua_)
-{
-	constexpr float BamsToRadians = glm::two_pi<float>() / 65536.0f;
-	glm::vec3 vector = checkVector(pLua_, 1);
-	float z = static_cast<float>(luaL_checknumber(pLua_, 4)) * BamsToRadians;
-	float x = static_cast<float>(luaL_checknumber(pLua_, 5)) * BamsToRadians;
-	float y = static_cast<float>(luaL_checknumber(pLua_, 6)) * BamsToRadians;
-	glm::mat4 rotation = glm::rotate(glm::mat4(1.0f), z, glm::vec3(0.0f, 0.0f, 1.0f));
-	rotation = glm::rotate(rotation, x, glm::vec3(1.0f, 0.0f, 0.0f));
-	rotation = glm::rotate(rotation, y, glm::vec3(0.0f, 1.0f, 0.0f));
-	return pushVector(pLua_, glm::vec3(rotation * glm::vec4(vector, 0.0f)));
-}
-
 const std::vector<PoolId>& spawnedEntities()
 {
 	return spawnedList;
@@ -815,28 +797,33 @@ void processPendingUnloads()
 		if(Globals::Game::levels.alive[id.id] && Globals::Game::levels.generation[id.id] == id.generation) Loading::resetLevel(id);
 	}
 	if(pendingUnloads.empty()) return;
-	for(PoolId id : pendingUnloads)
+
+	/* A copy: an onDestroy may ask for another unload, which waits for the next call. */
+	std::vector<PoolId> unloads;
+	unloads.swap(pendingUnloads);
+	for(PoolId id : unloads)
 	{
-		if(Globals::Game::levels.alive[id.id] && Globals::Game::levels.generation[id.id] == id.generation) Globals::Game::levels.remove(id);
+		if(!Globals::Game::levels.alive[id.id] || Globals::Game::levels.generation[id.id] != id.generation) continue;
+		Globals::Game::gameplaySystem.callDestroys(getLevel(id).entityIds);
+		Globals::Game::levels.remove(id);
 	}
-	pendingUnloads.clear();
 	Globals::Game::spatialIndex.rebuild();
 }
 
 void registerAPI(lua_State* pLua_)
 {
 	const luaL_Reg functions[] = {
-		{"tickRate", guarded<tickRate>}, {"tickTime", guarded<tickTime>}, {"rings", guarded<rings>}, {"setRings", guarded<setRings>},
+		{"tickRate", guarded<tickRate>}, {"tickTime", guarded<tickTime>},
 		{"debugMode", guarded<debugMode>}, {"key", guarded<key>}, {"cameraForward", guarded<cameraForward>}, {"followCamera", guarded<followCamera>},
 		{"exists", guarded<exists>}, {"name", guarded<name>}, {"position", guarded<position>}, {"setPosition", guarded<setPosition>},
 		{"moveTo", guarded<moveTo>}, {"turnY", guarded<turnY>}, {"orient", guarded<orient>}, {"setModelTransform", guarded<setModelTransform>}, {"destroy", guarded<destroy>}, {"state", guarded<state>}, {"axis", guarded<axis>},
 		{"setUncullable", guarded<setUncullable>}, {"postEvent", guarded<postEvent>},
-		{"hasBody", guarded<hasBody>}, {"velocity", guarded<velocity>}, {"setVelocity", guarded<setVelocity>}, {"grounded", guarded<grounded>}, {"setGroundSnap", guarded<setGroundSnap>}, {"setWeight", guarded<setWeight>}, {"setGroundSnapMode", guarded<setGroundSnapMode>}, {"setMeanVelocityMove", guarded<setMeanVelocityMove>}, {"setFaceContact", guarded<setFaceContact>},
+		{"hasBody", guarded<hasBody>}, {"velocity", guarded<velocity>}, {"setVelocity", guarded<setVelocity>}, {"grounded", guarded<grounded>}, {"setGroundSnap", guarded<setGroundSnap>}, {"setWeight", guarded<setWeight>}, {"setMeanVelocityMove", guarded<setMeanVelocityMove>}, {"setFaceContact", guarded<setFaceContact>},
 		{"groundNormal", guarded<groundNormal>}, {"groundSurface", guarded<groundSurface>}, {"groundGap", guarded<groundGap>}, {"touchingWall", guarded<touchingWall>}, {"wallNormal", guarded<wallNormal>},
-		{"behavior", guarded<behavior>}, {"give", guarded<give>}, {"prefabBehavior", guarded<prefabBehavior>},
+		{"behavior", guarded<behavior>}, {"fields", guarded<fields>}, {"functions", guarded<setFunctions>}, {"give", guarded<give>}, {"prefabBehavior", guarded<prefabBehavior>},
 		{"onTouch", guarded<onTouch>}, {"tag", guarded<tag>}, {"collisionBehavior", guarded<collisionBehavior>}, {"setShapeBehavior", guarded<setShapeBehavior>},
 		{"loadLevel", guarded<loadLevel>}, {"loadHubWorld", guarded<loadHubWorld>}, {"unloadLevel", guarded<unloadLevel>}, {"levelExists", guarded<levelExists>}, {"levels", guarded<levels>}, {"levelName", guarded<levelName>}, {"resetLevel", guarded<resetLevel>}, {"spawn", guarded<spawn>}, {"setCamera", guarded<setCamera>},
-		{"include", guarded<include>}, {"rotateBamsZXY", guarded<rotateBamsZXY>},
+		{"include", guarded<include>},
 		{nullptr, nullptr}
 	};
 	luaL_newlib(pLua_, functions);

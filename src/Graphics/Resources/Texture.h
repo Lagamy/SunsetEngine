@@ -16,7 +16,7 @@ struct Texture
 	GLint filter = GL_NEAREST;
 	GLint wrap = GL_CLAMP_TO_EDGE;
 
-	/* The wrap modes last set by a draw (SAInstance::draw sets them per material), 0 = not set yet: a draw only changes the state when the mode differs. */
+	/* The wrap modes last set by a draw (a draw can set them per material), 0 = not set yet: a draw only changes the state when the mode differs. */
 	GLint appliedWrapS = 0;
 	GLint appliedWrapT = 0;
 	bool mipmaps = true;

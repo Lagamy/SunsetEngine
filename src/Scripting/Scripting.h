@@ -34,8 +34,14 @@ bool loadFile(const char* path_, const char* root_ = ScriptsRoot);
 /* Runs Assets/External/Scripts/main.lua, the project's own scripts, then every .lua below its Entity/ and BoundArea/ folders (the folder says what a script is: sf.behavior or sf.onTouch; in name order) (main.lua includes the others with sf.include, which inside an External script is relative to Assets/External/Scripts); a missing file is nothing to load. Call right after Scripts/main.lua: the behaviours must be registered before registerPrefabs and the Changed files name them. */
 void loadExternalScripts();
 
-/* Called by the gameplay system and the collision system for a function a script registered (a Lua registry reference). callBehavior also gets the behaviour's PoolId: before its first call on an entity it writes the behaviour's declared fields into the entity's state table (EntityBehavior::fields). callInteraction also gets the index of the parent's shape that touched (-1: none, a level's triangle): the function's third argument is the table of that shape's values, nil for -1. */
-void callBehavior(int scriptFunction_, PoolId entityId_, PoolId behaviorId_);
+/*
+Called by the gameplay system for a script behaviour of an entity (its functions: EntityBehavior). The first callBehavior for an entity and behaviour writes the behaviour's declared fields into the entity's state
+table (EntityBehavior::fields) and calls onStart; every call, the first too, then calls onUpdate. callDestroy calls onDestroy, only if onStart has run on the entity.
+*/
+void callBehavior(PoolId entityId_, PoolId behaviorId_);
+void callDestroy(PoolId entityId_, PoolId behaviorId_);
+
+/* Called by the collision system for a function a script registered (a Lua registry reference). It also gets the index of the parent's shape that touched (-1: none, a level's triangle): the function's third argument is the table of that shape's values, nil for -1. */
 void callInteraction(int scriptFunction_, PoolId parentEntity_, PoolId contactEntity_, int parentShape_);
 
 /*

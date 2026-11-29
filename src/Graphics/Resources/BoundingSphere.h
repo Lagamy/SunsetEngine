@@ -4,7 +4,7 @@
 namespace Graphics
 {
 /*
-A sphere around a model in its own space, for deciding whether to draw it (Entity::draw). Computed once from the rest pose (SAMesh::computeBounds, RenderWareMesh::computeBounds): the half diagonal of the
+A sphere around a model in its own space, for deciding whether to draw it (Entity::draw). Computed once from the rest pose (the mesh type's computeBounds): the half diagonal of the
 box around the vertices, with a margin (times 1.5 and 5 more) so an animated pose that reaches out of the rest pose is still inside. valid is false until computed.
 */
 struct BoundingSphere

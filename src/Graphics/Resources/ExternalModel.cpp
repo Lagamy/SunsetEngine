@@ -5,12 +5,11 @@
 
 namespace Graphics
 {
-void ExternalModel::draw(PoolId shaderId_, bool skinned_, const glm::mat4& rTransform_, Texture* pOverrideTexture_) const
+void ExternalModel::draw(PoolId shaderId_, const glm::mat4& rTransform_, Texture* pOverrideTexture_) const
 {
 	Shader& rShader = shaders[shaderId_];
 	renderStats.program(rShader.id);
 	glUseProgram(rShader.id);
-	if(skinned_) glUniform1i(SkinnedLocation, 0);
 	renderStats.uniformUploads++;
 	glUniformMatrix4fv(rShader.modelLocation, 1, GL_FALSE, glm::value_ptr(rTransform_));
 	ExternalPools& rOwn = *this->pPools;

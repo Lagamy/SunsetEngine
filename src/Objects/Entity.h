@@ -66,6 +66,8 @@ struct Entity
 	PoolId selfId = UninitializedPoolId;
 	PoolId stateId = UninitializedPoolId;
 	PoolId cameraId = UninitializedPoolId;
+	/* The entity's sky module, its Sky in Globals::Game::skies (UninitializedPoolId = none; made by addSky in API.h, removed by destroy). */
+	PoolId skyId = UninitializedPoolId;
 	/* The prefab the entity was made from (Globals::Game::prefabs, set by spawnPrefab; UninitializedPoolId = none, e.g. a camera): the editor groups the entity list by it. */
 	PoolId prefabId = UninitializedPoolId;
 	/* The level the entity belongs to (Globals::Game::levels; set by spawnPrefab from SpawnParams::levelId, UninitializedPoolId = none: players, script spawns, cameras): its prefab edits are the level's own sets (Prefab::inLevels); without one the active level's apply. */

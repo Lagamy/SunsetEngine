@@ -5,6 +5,7 @@
 #include "lauxlib.h"
 #include <exception>
 #include <glm/glm.hpp>
+#include "PhysicsBody.h"
 
 /* What the files of the scripting layer share (Scripting.cpp, ScriptAPI.cpp and the game's Game/GameScriptAPI.cpp); not for the rest of the engine. */
 namespace Scripting
@@ -38,11 +39,19 @@ void registerPrefabBehavior(const char* prefabName_, int reference_);
 /* Pushes the entity's state table (sf.state), made as a tracked proxy on the first call: a write that changes a value in it, at any depth, sets Entity::scriptStateDirty. */
 void pushEntityState(lua_State* pLua_, PoolId entityId_);
 
+/* Releases the registry reference of a function that is replaced (0 = none) and forgets that it failed, since a later luaL_ref may give the same number out again. */
+void releaseFunction(int reference_);
+
+/* True while an onDestroy runs (callDestroy). sf.loadLevel and sf.loadHubWorld refuse then: they remove entities at once, and the onDestroy runs in the middle of a removal. */
+bool destroyRunning();
+
 /* Registers the global table `sf`. */
 void registerAPI(lua_State* pState_);
 
 /* The helpers of the functions of `sf` (ScriptAPI.cpp). checkEntity: the live entity the handle at the argument names, a Lua error otherwise. */
 PoolId checkEntity(lua_State* pLua_, int arg_);
+/* The physics body of the entity the handle at the argument names, a Lua error if it has none. */
+Physics::PhysicsBody& checkBody(lua_State* pLua_, int arg_);
 int pushVector(lua_State* pLua_, const glm::vec3& rVector_);
 glm::vec3 checkVector(lua_State* pLua_, int firstArg_);
 PoolId shaderByName(const char* name_);

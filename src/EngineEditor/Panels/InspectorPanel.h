@@ -52,6 +52,7 @@ private:
 	PoolId pickBehaviour(const char* id_);
 	void giveBehaviour(PoolId entityId_, bool forPrefab_, PoolId behaviorId_);
 	void acceptScript(PoolId entityId_, bool forPrefab_);
+	void drawBehaviourList(PoolId entityId_);
 	void drawTransform(PoolId entityId_);
 	void drawLevelPlace();
 	void drawBoundArea(PoolId entityId_);
