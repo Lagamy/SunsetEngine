@@ -346,7 +346,7 @@ PoolId spawnPrefab(PoolId prefabId_, PoolId shaderId_, const SpawnParams& rParam
         {
         /* The model and texture are the prefab's definition, so they are applied in every pool (the editor's thumbnails draw them too), not only in the scene. */
         case PrefabKind::External:
-            rEntity.setExternalOnly(Graphics::getShaderId("GLTF"));
+            rEntity.setExternalOnly(Graphics::getShaderId(gameShaderName(GLTF_FILE)));
             if(inScene) Scripting::setupPrefab(rEntity.selfId, Globals::Game::prefabs.names[prefabId_.id].c_str(), nullptr);
             /* Set on the entity itself, not through setEntityMesh / setEntityTexture, which name the game's pool (this may be the thumbnails'). A missing asset is reported and the entity is made without it. */
             if(rPrefab.definition.mesh.kind == MeshChoiceKind::External)

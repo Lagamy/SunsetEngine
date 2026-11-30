@@ -108,6 +108,7 @@ inline GLFWwindow* createWindow(const uint32_t width, const uint32_t height) {
     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
 
     glfwWindowHint(GLFW_VISIBLE, GLFW_TRUE);
+    glfwWindowHint(GLFW_SAMPLES, Globals::App::msaaSamples);
 #ifdef EDITOR
     glfwWindowHint(GLFW_OPENGL_DEBUG_CONTEXT, GLFW_TRUE);
 #endif

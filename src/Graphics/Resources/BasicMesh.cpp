@@ -33,7 +33,7 @@ void BasicMesh::create()
 
 	/*
 	Interleaved vertex buffer on binding 0, the attributes described by the mesh's VertexLayout. The standard layout uses locations
-	0 position, 1 normal, 2 uv, 3 color, 4 bone indices (integer), 5 bone weights; shaders must use the same locations.
+	0 position, 1 normal, 2 uv, 3 color, 4 bone indices (integer), 5 bone weights, 6 tangent; shaders must use the same locations.
 	*/
 	this->verticies.pLayout->setupVertexArray(this->VAO);
 	glVertexArrayVertexBuffer(this->VAO, 0, this->VBO, 0, static_cast<GLsizei>(this->verticies.pLayout->stride));

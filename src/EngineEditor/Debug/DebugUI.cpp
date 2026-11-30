@@ -319,15 +319,15 @@ void DebugUI::draw(Editor& rEditor_)
 			rEditor_.gizmo.drawLevels(rEditor_.camera, positions);
 		}
 		else if(!rEditor_.hubWorldCollision) rEditor_.gizmo.draw(rEditor_.camera, rEditor_.entityList.selection());
-	}
 
-	/* A crosshair at the center of the window, where the view ray of the P key (Editor::processInputs) goes through. */
-	ImVec2 center(ImGui::GetIO().DisplaySize.x * 0.5f, ImGui::GetIO().DisplaySize.y * 0.5f);
-	ImDrawList* pForeground = ImGui::GetForegroundDrawList();
-	pForeground->AddLine(ImVec2(center.x - 10.0f, center.y), ImVec2(center.x + 10.0f, center.y), IM_COL32(0, 0, 0, 255), 4.0f);
-	pForeground->AddLine(ImVec2(center.x, center.y - 10.0f), ImVec2(center.x, center.y + 10.0f), IM_COL32(0, 0, 0, 255), 4.0f);
-	pForeground->AddLine(ImVec2(center.x - 9.0f, center.y), ImVec2(center.x + 9.0f, center.y), IM_COL32(255, 255, 255, 255), 2.0f);
-	pForeground->AddLine(ImVec2(center.x, center.y - 9.0f), ImVec2(center.x, center.y + 9.0f), IM_COL32(255, 255, 255, 255), 2.0f);
+		/* A crosshair at the center of the window, where the view ray of the P key (Editor::processInputs) goes through. Not drawn in play mode. */
+		ImVec2 center(ImGui::GetIO().DisplaySize.x * 0.5f, ImGui::GetIO().DisplaySize.y * 0.5f);
+		ImDrawList* pForeground = ImGui::GetForegroundDrawList();
+		pForeground->AddLine(ImVec2(center.x - 10.0f, center.y), ImVec2(center.x + 10.0f, center.y), IM_COL32(0, 0, 0, 255), 4.0f);
+		pForeground->AddLine(ImVec2(center.x, center.y - 10.0f), ImVec2(center.x, center.y + 10.0f), IM_COL32(0, 0, 0, 255), 4.0f);
+		pForeground->AddLine(ImVec2(center.x - 9.0f, center.y), ImVec2(center.x + 9.0f, center.y), IM_COL32(255, 255, 255, 255), 2.0f);
+		pForeground->AddLine(ImVec2(center.x, center.y - 9.0f), ImVec2(center.x, center.y + 9.0f), IM_COL32(255, 255, 255, 255), 2.0f);
+	}
 
 	ImGui::Render();
 	glDisable(GL_FRAMEBUFFER_SRGB);

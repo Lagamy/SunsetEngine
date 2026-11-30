@@ -1,5 +1,6 @@
 #pragma once
 #include "PoolId.h"
+#include "GameEntity.h"
 #include "PrefabThumbnails.h"
 #include "AssetPanel.h"
 #include <array>
@@ -29,8 +30,8 @@ struct PrefabPanel
 	/* The panel's height in pixels: the user drags its top edge, draw() reads the result back, and Editor saves it (editor_settings.json). */
 	float height = 230.0f;
 
-	/* How far in front of the editor camera a spawned entity is put (a guess: SADX objects are tens of units big). */
-	static constexpr float SpawnDistance = 30.0f;
+	/* How far in front of the editor camera a spawned entity is put (a guess: SADX objects are tens of units big; GameWorldScale fits it to the game's units). */
+	static constexpr float SpawnDistance = 30.0f * GameWorldScale;
 
 	/* Makes the thumbnail target; once the window and renderer exist. */
 	void init();

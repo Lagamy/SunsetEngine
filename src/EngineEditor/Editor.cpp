@@ -148,8 +148,10 @@ void Editor::saveAllLevels()
 	}
 	/* The HubWorld's entities are moved by the gizmo and the Inspector like any entity, so what they are now is compared with what the file has. */
 	std::vector<HubWorldEntity> savedEntities = Globals::Game::hubWorld.entities;
+	std::string savedScript = Globals::Game::hubWorld.script;
 	Loading::syncHubWorldEntities();
-	if(savedEntities != Globals::Game::hubWorld.entities) this->hubWorldUnsaved = true;
+	Loading::syncHubWorldScript();
+	if(savedEntities != Globals::Game::hubWorld.entities || savedScript != Globals::Game::hubWorld.script) this->hubWorldUnsaved = true;
 	std::string hubWorldNote;
 	if(this->hubWorldUnsaved)
 	{
@@ -387,19 +389,37 @@ void Editor::removeEntity(PoolId entityId_)
 	Globals::Game::spatialIndex.dirty = true;
 }
 
+/* False for an entity a level's build made with EntityRecipe::copyable false. */
+static bool mayCopy(PoolId entityId_)
+{
+	PoolId levelId = getEntity(entityId_).levelId;
+	if(levelId == UninitializedPoolId || !Globals::Game::levels.alive[levelId.id]) return true;
+	return getLevel(levelId).copyable(entityId_);
+}
+
 void Editor::deleteSelected()
 {
 	std::vector<PoolId> ids = this->entityList.selection();
 	if(ids.empty()) return;
 	int removed = 0;
 	int refused = 0;
+	int withoutUndo = 0;
 	for(PoolId id : ids)
 	{
 		if(!entityExists(id)) continue;
 		const Entity& rEntity = getEntity(id);
 
-		/* Only an entity something owns can go: the HubWorld's, or a level's (a level's own entity is saved in the level file's "removed"). The main camera and the players belong to the scripts. */
-		bool deletable = rEntity.hubWorldOwned || (rEntity.levelId != UninitializedPoolId && Globals::Game::levels.alive[rEntity.levelId.id]);
+		/* Only an entity something owns can go: the HubWorld's (not the one that runs its script), or a level's (a level's own entity is saved in the level file's "removed"). The main camera and the players belong to the scripts. */
+		bool deletable = id != Globals::Game::hubWorld.scriptEntityId && (rEntity.hubWorldOwned || (rEntity.levelId != UninitializedPoolId && Globals::Game::levels.alive[rEntity.levelId.id]));
+
+		/* What may not be copied goes without an undo step: undo makes the entity again from a copy. */
+		if(deletable && !mayCopy(id))
+		{
+			this->removeEntity(id);
+			removed++;
+			withoutUndo++;
+			continue;
+		}
 		Clipboard snapshot;
 		if(deletable) snapshot = this->snapshotOf(id);
 		if(!snapshot.valid)
@@ -412,8 +432,9 @@ void Editor::deleteSelected()
 		removed++;
 	}
 	this->entityList.selectOnly(UninitializedPoolId);
-	if(removed > 0) this->fileMessage = std::format("Deleted {} entit{} (Ctrl+Z brings back).", removed, removed == 1 ? "y" : "ies") + (refused > 0 ? std::format(" {} not deleted: not copyable (a player) or owned by no one (the main camera).", refused) : std::string());
-	else this->fileMessage = "Nothing deleted: the entity is not copyable (a player) or owned by no one (the main camera).";
+	std::string undoNote = withoutUndo == 0 ? " (Ctrl+Z brings back)." : std::format(". Ctrl+Z can't bring back {} of them, which can't be copied.", withoutUndo);
+	if(removed > 0) this->fileMessage = std::format("Deleted {} entit{}", removed, removed == 1 ? "y" : "ies") + undoNote + (refused > 0 ? std::format(" {} not deleted: not copyable (a player), the HubWorld's script entity or owned by no one (the main camera).", refused) : std::string());
+	else this->fileMessage = "Nothing deleted: the entity is not copyable (a player), is the HubWorld's script entity or is owned by no one (the main camera).";
 }
 
 /*
@@ -646,7 +667,7 @@ void Editor::redo()
 	this->fileMessage = "Nothing to redo.";
 }
 
-/* A prefab entity keeps its prefab and Editor::KeptEntity (the state Stop keeps); a camera entity keeps the camera's own settings. An entity with neither (Add empty entity) keeps its state as a plain one. A player gives an invalid copy: a second player would not be a copy of the first; reason in fileMessage. */
+/* A prefab entity keeps its prefab and Editor::KeptEntity (the state Stop keeps); a camera entity keeps the camera's own settings. An entity with neither (Add empty entity) keeps its state as a plain one. A player (a second one would not be a copy of the first) and an entity that may not be copied (EntityRecipe::copyable) give an invalid copy; reason in fileMessage. */
 Editor::Clipboard Editor::snapshotOf(PoolId entityId_)
 {
 	Clipboard copy;
@@ -659,6 +680,16 @@ Editor::Clipboard Editor::snapshotOf(PoolId entityId_)
 	const Entity& rEntity = getEntity(entityId_);
 	copy.name = Globals::Game::entities.names[entityId_.id];
 	copy.hubWorld = rEntity.hubWorldOwned;
+	if(entityId_ == Globals::Game::hubWorld.scriptEntityId)
+	{
+		this->fileMessage = "Nothing copied: the HubWorld has one script entity.";
+		return copy;
+	}
+	if(!mayCopy(entityId_))
+	{
+		this->fileMessage = "Nothing copied: " + copy.name + " can't be copied, its place is not to be saved.";
+		return copy;
+	}
 	if(rEntity.cameraId != UninitializedPoolId)
 	{
 		const Camera& rCamera = Globals::Game::cameras[rEntity.cameraId];
@@ -1328,6 +1359,11 @@ void Editor::setPlaying(bool playing_)
 			this->keptLevels.push_back(std::move(kept));
 		}
 
+		/* The HubWorld's script is kept in HubWorld itself, from which the load at Stop makes its entity again; what was edited in it stays unsaved. */
+		std::string savedScript = Globals::Game::hubWorld.script;
+		Loading::syncHubWorldScript();
+		if(savedScript != Globals::Game::hubWorld.script) this->hubWorldUnsaved = true;
+
 		/* The HubWorld's own entities (only while it is loaded), by the id they have now (undo steps and scripts that name them are moved to the new ones). */
 		if(Globals::Game::hubWorld.loadedAsHub)
 		{
@@ -1699,7 +1735,7 @@ void Editor::processInputs()
 	this->downPressed = downDown;
 
 	/*
-	P prints where the view ray (from the camera shown on the screen, through the crosshair at the center of the window) first hits a model: the nearest triangle of any live entity (Entity::rayHitsModel) or level (Level::rayHitsInstance), the drawn triangles, not the collision, as a world position, with the entity's or level's name and, for a level, the hit mesh's texture (Level::meshTexture). A debug aid to find a spot in a level (a texture problem, say).
+	P prints where the view ray (from the camera shown on the screen, through the center of the window, where the editor draws a crosshair) first hits a model: the nearest triangle of any live entity (Entity::rayHitsModel) or level (Level::rayHitsInstance), the drawn triangles, not the collision, as a world position, with the entity's or level's name and, for a level, the hit mesh's texture (Level::meshTexture). A debug aid to find a spot in a level (a texture problem, say).
 	*/
 	bool probeDown = glfwGetKey(pWindow, GLFW_KEY_P) == GLFW_PRESS;
 	if(probeDown && !this->probePressed && !this->debugUI.wantsKeyboard() && !(this->active && (this->hubWorldGeometry || this->hubWorldCollision)))

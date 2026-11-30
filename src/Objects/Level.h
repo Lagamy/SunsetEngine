@@ -20,6 +20,8 @@
 How to make one of a level's entities again without building the level (Level::built, Loading::resetLevel). Placed: from the game's data, by spawnPrefab with the params it was first made with (setSAEntities / setONEEntities; the copies of what its params pointed
 at are here: the SET record and a Shadow record's collision keys, the other pointers are into the generated tables, which live for the whole run). Added: an entry of the level file's "source" or "edits" "added" list (fromSource, addedIndex), read again from the file. Camera: an entry of the file's "cameras" list (addedIndex is its place in that list). Plain: an entry of the file's "entities" list (the same). None: it can't be
 made again alone: a reset that finds such an entity changed rebuilds the whole level.
+copyable: a game sets it to false for an entity whose placement must not be written into a file (one read from files the user owns). The editor then doesn't copy it or replace it with a prefab, and deleting it is no undo step: each would make a new entity, whose place is saved.
+A save of its edits writes only what differs from the build: no "source" position, and of the rotation and scale only the one that changed.
 */
 struct EntityRecipe
 {
@@ -38,6 +40,7 @@ struct EntityRecipe
 #include "GameEntityRecipe.inl"
 	bool fromSource = false;
 	uint32_t addedIndex = 0;
+	bool copyable = true;
 };
 
 /*
@@ -187,6 +190,8 @@ struct Level
 	void appendGLTFCollision(const GLTFLevelKey& rLevel_, const std::string& rName_);
 	/* Adds an entity the build made to entityIds with its recipe (UninitializedPoolId: only the slot, so the indices after it stay as the file counts them). */
 	void addBuilt(PoolId entityId_, const EntityRecipe& rRecipe_);
+	/* False for an entity the build made with EntityRecipe::copyable false. */
+	bool copyable(PoolId entityId_) const;
 	static uint64_t builtKey(PoolId entityId_) { return (static_cast<uint64_t>(entityId_.generation) << 32) | entityId_.id; }
 	/* Takes the baseline of every entity the build made (the build ended; also for an entity made again, with only_ = its id) and sets builtCount. */
 	void captureBaselines();

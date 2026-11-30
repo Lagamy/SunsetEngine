@@ -1,7 +1,17 @@
 #include "EditorCamera.h"
 #include "Globals.h"
+#include "GameEntity.h"
 #include <algorithm>
 #include <cmath>
+
+/* The settings that are lengths in world units follow the game's size of unit (GameWorldScale, GameEntity.h). referenceDistance does not: near a model the speed is speed / referenceDistance times the distance to it, so scaling both would leave it as it was. The saved settings replace these (Editor::loadSettings). */
+EditorCamera::EditorCamera(glm::vec3 position_) : Camera(position_)
+{
+	this->speed *= GameWorldScale;
+	this->minSpeed *= GameWorldScale;
+	this->nearPlane *= GameWorldScale;
+	this->refreshProjection();
+}
 
 void EditorCamera::processKeys(GLFWwindow* pWindow_, float deltaTime_)
 {

@@ -104,7 +104,7 @@ void VertexLayout::setupVertexArray(GLuint vao_) const
 }
 
 /*
-The layout of Vertex, with the attribute locations the shaders use: 0 position, 1 normal, 2 uv, 3 color, 4 bone indices (integer), 5 bone weights. The members are tightly packed, which is what the
+The layout of Vertex, with the attribute locations the shaders use: 0 position, 1 normal, 2 uv, 3 color, 4 bone indices (integer), 5 bone weights, 6 tangent. The members are tightly packed, which is what the
 struct is too, so the offsets are checked against it once and a mismatch (a member added to Vertex but not here) throws.
 */
 const VertexLayout& VertexLayout::standard()
@@ -118,7 +118,8 @@ const VertexLayout& VertexLayout::standard()
 		result.addMember("color", VertexMemberType::Vec4, 3);
 		result.addMember("boneIndices", VertexMemberType::U8Vec4, 4);
 		result.addMember("boneWeights", VertexMemberType::Vec4, 5);
-		const size_t expected[] = {offsetof(Vertex, position), offsetof(Vertex, normal), offsetof(Vertex, uv), offsetof(Vertex, color), offsetof(Vertex, boneIndices), offsetof(Vertex, boneWeights)};
+		result.addMember("tangent", VertexMemberType::Vec4, 6);
+		const size_t expected[] = {offsetof(Vertex, position), offsetof(Vertex, normal), offsetof(Vertex, uv), offsetof(Vertex, color), offsetof(Vertex, boneIndices), offsetof(Vertex, boneWeights), offsetof(Vertex, tangent)};
 		bool matches = result.stride == sizeof(Vertex);
 		for(size_t i = 0; i < result.members.size(); i++) matches = matches && result.members[i].offset == expected[i];
 		if(!matches) throw std::runtime_error("VertexLayout::standard does not match the struct Vertex");

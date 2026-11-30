@@ -247,6 +247,12 @@ void Level::addBuilt(PoolId entityId_, const EntityRecipe& rRecipe_)
 	rBuilt.recipe = rRecipe_;
 }
 
+bool Level::copyable(PoolId entityId_) const
+{
+	auto found = this->built.find(builtKey(entityId_));
+	return found == this->built.end() || found->second.recipe.copyable;
+}
+
 void Level::captureBaseline(PoolId entityId_)
 {
 	auto found = this->built.find(builtKey(entityId_));

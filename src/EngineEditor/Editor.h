@@ -343,7 +343,7 @@ struct Editor
 	/* Whether the entity is listed in the HubWorld's Entities subtab (and not in the Level tab): the HubWorld's own, and, while the levels are loaded as a HubWorld, the ones no level owns (the main camera, the players, a script's spawns). With a single level loaded they are in the Level tab. */
 	bool inHubWorldList(const Entity& rEntity_) const;
 
-	/* Delete key and the entity list's Delete: removes the selected entities that can go, each one an undo step (Ctrl+Z makes it again from a snapshot). The entities a level makes from the game's data can't (message in fileMessage). */
+	/* Delete key and the entity list's Delete: removes the selected entities that can go, each one an undo step (Ctrl+Z makes it again from a snapshot), except those that may not be copied (EntityRecipe::copyable), which go without one. Says in fileMessage what stayed or can't be brought back. */
 	void deleteSelected();
 	/* Takes an entity out of its owner and the pool (the owner's list, selection, spatial index); the part that Delete and undoing a create share. */
 	void removeEntity(PoolId entityId_);

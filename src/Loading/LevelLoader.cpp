@@ -680,7 +680,7 @@ void applyEditSet(Level& rLevel_, const Json& rEdits, const std::string& name_, 
 			getEntity(rLevel_.entityIds[index]).setPosition(readPosition(rMoved.at("position")));
 		}
 	}
-	/* "transforms": [{"index", "rotation", "scale"}], the rotation and scale of one of the level's own entities when either differs from the game's data. */
+	/* "transforms": [{"index", "rotation", "scale"}], the rotation and scale of one of the level's own entities when either differs from the game's data. Either can be absent: the entity keeps the build's (buildLevelEdits). */
 	if(rEdits.contains("transforms"))
 	{
 		for(const Json& rEntry : rEdits.at("transforms"))
@@ -693,8 +693,8 @@ void applyEditSet(Level& rLevel_, const Json& rEdits, const std::string& name_, 
 				continue;
 			}
 			Entity& rEntity = getEntity(rLevel_.entityIds[index]);
-			rEntity.setRotation(readRotation(rEntry.at("rotation")));
-			rEntity.setScale(readPosition(rEntry.at("scale")));
+			if(rEntry.contains("rotation")) rEntity.setRotation(readRotation(rEntry.at("rotation")));
+			if(rEntry.contains("scale")) rEntity.setScale(readPosition(rEntry.at("scale")));
 		}
 	}
 	/* "externals": [{"index", "values"}], the external field values of one of the level's own entities (writeExternals); an added entity keeps its own under "added". Entity references are resolved at the end, once the added entities exist. */
@@ -990,7 +990,7 @@ PoolId loadLevel(const std::string& name_)
 	return id;
 }
 
-/* Removes the entities the HubWorld owns (the next load makes them again from HubWorld::entities). */
+/* Removes the entities the HubWorld owns (the next load makes them again from HubWorld::entities and HubWorld::script). */
 static void removeHubWorldEntities()
 {
 	HubWorld& rHubWorld = Globals::Game::hubWorld;
@@ -1008,14 +1008,38 @@ static void removeHubWorldEntities()
 		Globals::Game::entities.remove(id);
 	}
 	rHubWorld.entityIds.clear();
+	rHubWorld.entitiesMade = false;
+	if(entityExists(rHubWorld.scriptEntityId)) Globals::Game::entities.remove(rHubWorld.scriptEntityId);
+	rHubWorld.scriptEntityId = UninitializedPoolId;
 }
 
-/* Makes the entities of HubWorld.json: a plain entity, or an entity of its prefab, at its transform in HubWorld coordinates and with its saved state (applyEntityState), owned by the HubWorld (no level). One that can't be made is on stderr and skipped. */
+/* Makes the entity that runs the HubWorld's script (HubWorld::script): a plain one at the origin, never put to sleep, so the script runs wherever the camera is. A script that can't be applied is on stderr. */
+static void buildHubWorldScript()
+{
+	HubWorld& rHubWorld = Globals::Game::hubWorld;
+	PoolId id = addEntity("HubWorld", glm::vec3(0.0f));
+	getEntity(id).hubWorldOwned = true;
+	getEntity(id).behaviorNotCulled = true;
+	rHubWorld.scriptEntityId = id;
+	if(rHubWorld.script.empty()) return;
+	try
+	{
+		applyEntityState(id, Json::parse(rHubWorld.script), "HubWorld");
+	}
+	catch(const std::exception& rError)
+	{
+		fprintf(stderr, "HubWorld: the script is not applied: %s\n", rError.what());
+	}
+}
+
+/* Makes the entities of HubWorld.json: a plain entity, or an entity of its prefab, at its transform in HubWorld coordinates and with its saved state (applyEntityState), owned by the HubWorld (no level). One that can't be made is on stderr and kept in HubWorld::unmade. */
 static void buildHubWorldEntities()
 {
 	HubWorld& rHubWorld = Globals::Game::hubWorld;
-	for(const HubWorldEntity& rEntry : rHubWorld.entities)
+	rHubWorld.unmade.clear();
+	for(size_t i = 0; i < rHubWorld.entities.size(); i++)
 	{
+		const HubWorldEntity& rEntry = rHubWorld.entities[i];
 		PoolId id = UninitializedPoolId;
 		Json state;
 		try
@@ -1041,6 +1065,7 @@ static void buildHubWorldEntities()
 			catch(const std::exception& rError)
 			{
 				fprintf(stderr, "HubWorld: camera '%s' can't be made: %s\n", rEntry.name.c_str(), rError.what());
+				rHubWorld.unmade.push_back({i, rEntry});
 				continue;
 			}
 			getEntity(id).hubWorldOwned = true;
@@ -1054,6 +1079,7 @@ static void buildHubWorldEntities()
 			if(found == Globals::Game::prefabs.nameToId.end())
 			{
 				fprintf(stderr, "HubWorld: entity '%s': there is no prefab named '%s'\n", rEntry.name.c_str(), rEntry.prefab.c_str());
+				rHubWorld.unmade.push_back({i, rEntry});
 				continue;
 			}
 			SpawnParams params;
@@ -1065,6 +1091,7 @@ static void buildHubWorldEntities()
 			if(id == UninitializedPoolId)
 			{
 				fprintf(stderr, "HubWorld: entity '%s' of '%s' could not be made\n", rEntry.name.c_str(), rEntry.prefab.c_str());
+				rHubWorld.unmade.push_back({i, rEntry});
 				continue;
 			}
 		}
@@ -1083,12 +1110,17 @@ static void buildHubWorldEntities()
 			fprintf(stderr, "HubWorld: entity '%s': its state is not applied: %s\n", rEntry.name.c_str(), rError.what());
 		}
 	}
+	buildHubWorldScript();
+	rHubWorld.entitiesMade = true;
 }
 
 #ifdef EDITOR
 void syncHubWorldEntities()
 {
 	HubWorld& rHubWorld = Globals::Game::hubWorld;
+
+	/* Without them (a level loaded alone, a HubWorld load that failed) the list stays as it was: an empty one would be written over the file's. */
+	if(!rHubWorld.entitiesMade) return;
 	rHubWorld.entities.clear();
 	for(PoolId id : rHubWorld.entityIds)
 	{
@@ -1132,6 +1164,26 @@ void syncHubWorldEntities()
 		entry.state = state.dump();
 		rHubWorld.entities.push_back(entry);
 	}
+
+	/* The ones that could not be made go back where they were, as they were. */
+	for(const auto& [index, rEntry] : rHubWorld.unmade) rHubWorld.entities.insert(rHubWorld.entities.begin() + std::min(index, rHubWorld.entities.size()), rEntry);
+}
+
+void syncHubWorldScript()
+{
+	HubWorld& rHubWorld = Globals::Game::hubWorld;
+
+	/* Without the entity (a level loaded alone) the script stays as it was. */
+	if(!entityExists(rHubWorld.scriptEntityId)) return;
+	const Entity& rEntity = getEntity(rHubWorld.scriptEntityId);
+	nlohmann::ordered_json script = nlohmann::ordered_json::object();
+	if(rEntity.behaviorSetId != UninitializedPoolId && !Globals::Game::entityBehaviors[rEntity.behaviorSetId].behaviorIds.empty())
+	{
+		script["behaviors"] = behaviorNames(Globals::Game::entityBehaviors[rEntity.behaviorSetId].behaviorIds);
+	}
+	nlohmann::ordered_json values = writeExternals(rEntity, nullptr);
+	if(!values.empty()) script["externals"] = values;
+	rHubWorld.script = script.empty() ? std::string() : script.dump();
 }
 #endif
 
@@ -1140,7 +1192,8 @@ static void removeHubWorldLoaded()
 {
 	HubWorld& rHubWorld = Globals::Game::hubWorld;
 
-	/* Every onDestroy runs before the first removal. */
+	/* Every onDestroy runs before the first removal, the HubWorld's script's first: it may remove what it made. */
+	Globals::Game::gameplaySystem.callDestroys({rHubWorld.scriptEntityId});
 	Globals::Game::gameplaySystem.callDestroys(rHubWorld.entityIds);
 	for(PoolId id : rHubWorld.loaded)
 	{
@@ -1551,8 +1604,21 @@ static nlohmann::ordered_json buildLevelEdits(const Level& rLevel)
 		const Entity& rEntity = getEntity(rLevel.entityIds[i]);
 		if(i < rLevel.sourceEntityCount)
 		{
-			if(rEntity.position != rLevel.sourcePositions[i]) moved.push_back({{"index", i}, {"position", position(localPoint(rEntity.position))}, {"source", position(localPoint(rLevel.sourcePositions[i]))}});
-			if(rEntity.rotation != rLevel.sourceRotations[i] || rEntity.scale != rLevel.sourceScales[i]) transforms.push_back({{"index", i}, {"rotation", rotation(localRotation(rEntity.rotation))}, {"scale", position(rEntity.scale)}});
+			/* Where the build put an entity that may not be copied is not to be written (EntityRecipe::copyable): its move has no "source", and its transform only what differs. */
+			bool copyable = rLevel.copyable(rEntity.selfId);
+			if(rEntity.position != rLevel.sourcePositions[i])
+			{
+				moved.push_back({{"index", i}, {"position", position(localPoint(rEntity.position))}});
+				if(copyable) moved.back()["source"] = position(localPoint(rLevel.sourcePositions[i]));
+			}
+			bool turned = rEntity.rotation != rLevel.sourceRotations[i];
+			bool scaled = rEntity.scale != rLevel.sourceScales[i];
+			if(turned || scaled)
+			{
+				transforms.push_back({{"index", i}});
+				if(turned || copyable) transforms.back()["rotation"] = rotation(localRotation(rEntity.rotation));
+				if(scaled || copyable) transforms.back()["scale"] = position(rEntity.scale);
+			}
 			nlohmann::ordered_json values = writeExternals(rEntity, &rLevel);
 			if(!values.empty()) externals.push_back({{"index", i}, {"values", values}});
 		}
@@ -1771,7 +1837,7 @@ namespace
 {
 /*
 The file's "source" with the level's "edits" (buildLevelEdits: differences from that source) applied on top, as one "source" the next load gives the same level from. A per-entity entry of the edits replaces the source's entry of the same index, except "behaviors" (their added and
-removed names are composed: removing what the source added only cancels it) and "moved" (the "source" position stays the source's); "added" entries follow the source's, which is the order of the entity indices. The edits' "prefabs" are not here (saveSourceLevel merges them into Prefab::source).
+removed names are composed: removing what the source added only cancels it), "moved" (the "source" position stays the source's) and "transforms" (a rotation or scale the edit lacks stays the source's); "added" entries follow the source's, which is the order of the entity indices. The edits' "prefabs" are not here (saveSourceLevel merges them into Prefab::source).
 */
 nlohmann::ordered_json composeSource(const nlohmann::ordered_json& rSource_, const nlohmann::ordered_json& rEdits_)
 {
@@ -1800,6 +1866,7 @@ nlohmann::ordered_json composeSource(const nlohmann::ordered_json& rSource_, con
 			}
 			std::string key = pKey;
 			if(key == "moved") (*pOld)["position"] = rEntry.at("position");
+			else if(key == "transforms") pOld->update(rEntry);
 			else if(key == "behaviors")
 			{
 				OJson& rAdded = (*pOld)["added"];
@@ -1926,7 +1993,7 @@ void createLevelFile(const NewLevelFile& rLevel_)
 
 	nlohmann::ordered_json file;
 	file["engine"] = "gltf";
-	file["shader"] = "GLTF";
+	file["shader"] = gameShaderName(GLTF_FILE);
 	file["position"] = nlohmann::ordered_json::array({0, 0, 0});
 	/* The glTF files are read now, once: the chunks and collision files are written to the level's folder (GLTFImport.h) and the level file only names the collision files. */
 	if(rLevel_.model.empty()) throw std::runtime_error("a gltf level needs the model file.");

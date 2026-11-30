@@ -68,7 +68,7 @@ struct EditorCamera : Camera
 	/* A wheel movement (GLFW yoffset): moves along the look direction. */
 	void onScroll(GLFWwindow* pWindow_, float yOffset_);
 
-	EditorCamera(glm::vec3 position_) : Camera(position_) {}
+	EditorCamera(glm::vec3 position_);
 	EditorCamera() = default;
 };
 #endif

@@ -29,6 +29,7 @@ void HubWorld::read()
 {
 	this->levels.clear();
 	this->entities.clear();
+	this->script.clear();
 	this->meshEdits.clear();
 	this->collisionEdits.clear();
 	std::ifstream collisionBinary(Paths::HubWorldCollisionBin, std::ios::binary);
@@ -86,12 +87,14 @@ void HubWorld::read()
 			}
 			this->entities.push_back(entity);
 		}
+		if(file.contains("script")) this->script = file.at("script").dump();
 	}
 	catch(const std::exception& rError)
 	{
 		fprintf(stderr, "Assets/HubWorld.json not read, no HubWorld: %s\n", rError.what());
 		this->levels.clear();
 		this->entities.clear();
+		this->script.clear();
 	}
 }
 
@@ -134,7 +137,9 @@ void HubWorld::write() const
 		entities.push_back({{"name", rEntity.name}, {"prefab", rEntity.prefab}, {"position", writeVector(rEntity.position)}, {"rotation", Json::array({pRotation[0], pRotation[1], pRotation[2], pRotation[3], pRotation[4], pRotation[5], pRotation[6], pRotation[7], pRotation[8]})}, {"scale", writeVector(rEntity.scale)}});
 		if(!rEntity.state.empty()) entities.back()["state"] = Json::parse(rEntity.state);
 	}
-	std::string text = Json{{"levels", levels}, {"entities", entities}}.dump(2);
+	Json file = {{"levels", levels}, {"entities", entities}};
+	if(!this->script.empty()) file["script"] = Json::parse(this->script);
+	std::string text = file.dump(2);
 	for(const std::string& rPath : {std::string(Paths::HubWorld), std::string(Paths::SourceHubWorld)})
 	{
 		std::ofstream out(rPath);

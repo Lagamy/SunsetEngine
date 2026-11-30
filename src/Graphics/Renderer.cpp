@@ -26,8 +26,8 @@ void Renderer::init()
 	glFrontFace(GL_CCW);
 	/*
 	Standard alpha blending (source alpha over the framebuffer), computed in linear space since the framebuffer is sRGB.
-	Nothing is sorted: translucent surfaces blend correctly only over what was drawn before them (levels first, then
-	entities, in pool order).
+	A translucent surface blends correctly only over what was drawn before it: those put into transparentDraws are drawn
+	after the levels and entities, the farthest first (drawTransparent); anything else is drawn in its turn, unsorted.
 	*/
 	glEnable(GL_BLEND);
 	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -38,6 +38,8 @@ void Renderer::init()
 	shaders.add("Default", "Default");
 	shaders.add("Sky", "Sky");
 	glCreateVertexArrays(1, &this->skyVAO);
+	shaders.add("Screen", "Screen");
+	this->screenLayer.init();
 
 
 	/*
@@ -134,6 +136,7 @@ void Renderer::run(Camera& rCamera_, bool clearColor_)
 		if(entityExists(id)) Globals::Game::entities.objects[id.id].draw(planes, rCamera_.position, maxDistance, true);
 	}
 
+	this->drawTransparent(rCamera_);
 	drawGameEffects();
 }
   
@@ -143,6 +146,21 @@ void Renderer::drawEntity(Camera& rCamera_, Entity& rEntity_)
 	cameraFacing = glm::transpose(glm::mat3(rCamera_.view));
 	std::array<glm::vec4, 6> planes = rCamera_.frustumPlanes();
 	rEntity_.draw(planes, rCamera_.position, rCamera_.farPlane);
+	this->drawTransparent(rCamera_);
+}
+
+/* Pieces at the same distance keep the order they were added in. The order is by one point a piece, so large or intersecting pieces can still blend in the wrong order. */
+void Renderer::drawTransparent(const Camera& rCamera_)
+{
+	auto distanceSquared = [&](const TransparentDraw& rDraw_)
+	{
+		glm::vec3 offset = rDraw_.center - rCamera_.position;
+		return glm::dot(offset, offset);
+	};
+	std::stable_sort(transparentDraws.begin(), transparentDraws.end(),
+		[&](const TransparentDraw& rA_, const TransparentDraw& rB_) { return distanceSquared(rA_) > distanceSquared(rB_); });
+	for(TransparentDraw& rDraw : transparentDraws) rDraw.draw();
+	transparentDraws.clear();
 }
 
 void Renderer::runAll(Camera* pEditorCamera_)
@@ -175,6 +193,7 @@ void Renderer::runAll(Camera* pEditorCamera_)
 		if(!rCameras.alive[i] || !rCameras.objects[i].enabled || rCameras.objects[i].renderTarget() != nullptr) continue;
 		this->run(rCameras.objects[i], false);
 	}
+	this->screenLayer.draw();
 }
 
 /*
@@ -208,6 +227,7 @@ void Renderer::destroy()
 {
 	destroyGameGraphics();
 	glDeleteVertexArrays(1, &this->skyVAO);
+	this->screenLayer.destroy();
 	basicMeshes.clear(); 
 	textures.clear();
 	shaders.clear(); 

@@ -38,6 +38,8 @@ namespace Globals {
 		/* Frames per second, averaged over the last half second (main.cpp), and whether the buffer swap waits for the display (vsync; off by default, so the frame rate is the machine's; changed with glfwSwapInterval, see the Game tab). */
 		inline float fps = 0.0f;
 		inline bool vsync = false;
+		/* Samples per pixel of the window, which smooth the edges of meshes (MSAA); 0, the default, is off. A game sets it before createWindow: the window's framebuffer keeps it for the run. Cameras with a render target don't get it. */
+		inline int msaaSamples = 0;
 	}
 
 	namespace Game { 

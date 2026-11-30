@@ -1,5 +1,6 @@
 #pragma once
 #include "PoolId.h"
+#include "Constants.h"
 #include "MeshDiff.h"
 #include "CollisionDiff.h"
 #include <map>
@@ -9,7 +10,7 @@
 
 /*
 The HubWorld: which levels sit side by side in one space and where (docs/TODO.md, level HubWorld). It is above Level: a level keeps its own local coordinates and files, and the HubWorld holds each level's place (HubWorldLevel) in the one space. The file is HubWorld.json
-(Assets/HubWorld.json, copied from the source tree's HubWorld.json; the editor writes both): {"levels": [{"name", "position": [x, y, z], "rotation": [x, y, z]}], "entities": [{"name", "prefab", "position": [x, y, z], "rotation": [9 numbers], "scale": [x, y, z], "state": {...}}]}, level rotation in degrees (Level::hubWorldRotation); "entities" is optional. A missing file or an empty list is a HubWorld of no levels (Load HubWorld has nothing to load).
+(Assets/HubWorld.json, copied from the source tree's HubWorld.json; the editor writes both): {"levels": [{"name", "position": [x, y, z], "rotation": [x, y, z]}], "entities": [{"name", "prefab", "position": [x, y, z], "rotation": [9 numbers], "scale": [x, y, z], "state": {...}}], "script": {"behaviors": [names], "externals": {...}}}, level rotation in degrees (Level::hubWorldRotation); "entities" and "script" are optional. A missing file or an empty list is a HubWorld of no levels (Load HubWorld has nothing to load).
 Two ways to load, kept apart: Loading::loadLevelAlone loads one level at its own origin (no HubWorld place, no neighbours; the editor's Load level, the scripts' sf.loadLevel); Loading::loadHubWorld loads every level of the HubWorld, each at its place (Level::setHubWorldTransform, given by Loading::loadLevel only while loadedAsHub is true; the editor's Load HubWorld, the scripts' sf.loadHubWorld).
 active is the name of the level the editor edits (activeLevelId, API.h) and the Level tab shows; loaded are the levels loadHubWorld made beside the active one, which the next load of either kind removes first.
 */
@@ -45,6 +46,16 @@ struct HubWorld
 	/* The file's entities (read, and written by write); Loading::syncHubWorldEntities refreshes them from the live ones before the editor writes. entityIds are the live ones made from them or by the editor. */
 	std::vector<HubWorldEntity> entities;
 	std::vector<PoolId> entityIds;
+	/* True while the file's entities are made (a loadHubWorld that got that far, until the next load): only then do the live ones stand for entities, and a sync takes them. */
+	bool entitiesMade = false;
+	/* The entries of entities that no entity could be made of at the last load (an unknown prefab, a model that fails to load), with their place in the list: a sync puts them back, so a save keeps them. */
+	std::vector<std::pair<size_t, HubWorldEntity>> unmade;
+	/*
+	The HubWorld's script (HubWorld.json "script", empty = none): the behaviours and their field values, as JSON text in the format of HubWorldEntity::state. Loading::loadHubWorld runs it on an entity of its own, scriptEntityId (not one of entityIds: never put to sleep, removed by the
+	next load of either kind), made also when there is no script, so the editor can give it one. Loading::syncHubWorldScript takes script from that entity again.
+	*/
+	std::string script;
+	PoolId scriptEntityId = UninitializedPoolId;
 
 	/* The geometry edits of the levels (Assets/HubWorld.bin, MeshDiff.h): read with the file, applied by Loading::loadLevel while loadedAsHub, written by writeMeshEdits. */
 	std::vector<LevelMeshDiffs> meshEdits;

@@ -146,7 +146,7 @@ void InspectorPanel::drawTransform(PoolId entityId_)
 {
 	Entity& rEntity = getEntity(entityId_);
 	glm::vec3 position = rEntity.position;
-	if(ImGui::DragFloat3("Position", &position.x, 0.5f)) rEntity.setPosition(position);
+	if(ImGui::DragFloat3("Position", &position.x, 0.5f * GameWorldScale)) rEntity.setPosition(position);
 	gizmoButton("Move##position", Gizmo::Move);
 	glm::vec3 euler = glm::degrees(glm::eulerAngles(glm::quat_cast(rEntity.rotation)));
 	if(ImGui::DragFloat3("Rotation", &euler.x, 0.5f)) rEntity.setRotation(glm::mat4_cast(glm::quat(glm::radians(euler))));
@@ -192,7 +192,7 @@ void InspectorPanel::drawLevelPlace()
 	}
 	ImGui::Text("%s", place.name.c_str());
 	ImGui::Separator();
-	bool changed = ImGui::DragFloat3("Position", &place.position.x, 0.5f);
+	bool changed = ImGui::DragFloat3("Position", &place.position.x, 0.5f * GameWorldScale);
 	gizmoButton("Move##levelPosition", Gizmo::Move);
 	changed = ImGui::DragFloat3("Rotation", &place.rotation.x, 0.5f) || changed;
 	gizmoButton("Rotate##levelRotation", Gizmo::Rotate);
@@ -586,29 +586,29 @@ static bool drawShapeFields(Physics::CollisionShape& rShape_, bool sadx_)
 	}
 	if(kind == ShapeSphere)
 	{
-		changed |= ImGui::DragFloat("radius", &rShape_.a, 0.1f, 0.0f, 100000.0f);
+		changed |= ImGui::DragFloat("radius", &rShape_.a, 0.1f * GameWorldScale, 0.0f, 100000.0f);
 	}
 	else if(kind == ShapeBox)
 	{
-		changed |= ImGui::DragFloat3("half size (x, y, z)", &rShape_.a, 0.1f, 0.0f, 100000.0f);
+		changed |= ImGui::DragFloat3("half size (x, y, z)", &rShape_.a, 0.1f * GameWorldScale, 0.0f, 100000.0f);
 	}
 	else if(kind == ShapeCapsule)
 	{
-		changed |= ImGui::DragFloat("radius", &rShape_.a, 0.1f, 0.0f, 100000.0f);
-		changed |= ImGui::DragFloat("half length", &rShape_.b, 0.1f, 0.0f, 100000.0f);
+		changed |= ImGui::DragFloat("radius", &rShape_.a, 0.1f * GameWorldScale, 0.0f, 100000.0f);
+		changed |= ImGui::DragFloat("half length", &rShape_.b, 0.1f * GameWorldScale, 0.0f, 100000.0f);
 		ImGui::TextDisabled("The segment lies along z (Shadow entities) or y (SADX entities).");
 	}
 	else if(kind == ShapeCylinder)
 	{
-		changed |= ImGui::DragFloat("radius", &rShape_.a, 0.1f, 0.0f, 100000.0f);
+		changed |= ImGui::DragFloat("radius", &rShape_.a, 0.1f * GameWorldScale, 0.0f, 100000.0f);
 		if(rShape_.form == 11)
 		{
-			changed |= ImGui::DragFloat("half length", &rShape_.b, 0.1f, 0.0f, 100000.0f);
+			changed |= ImGui::DragFloat("half length", &rShape_.b, 0.1f * GameWorldScale, 0.0f, 100000.0f);
 			ImGui::TextDisabled("Form 11: the axis lies along z.");
 		}
 		else
 		{
-			changed |= ImGui::DragFloat("height", &rShape_.b, 0.1f, 0.0f, 100000.0f);
+			changed |= ImGui::DragFloat("height", &rShape_.b, 0.1f * GameWorldScale, 0.0f, 100000.0f);
 			ImGui::TextDisabled("Form %u: the axis stands along y, centered on the shape's center.", rShape_.form);
 		}
 	}
@@ -616,15 +616,15 @@ static bool drawShapeFields(Physics::CollisionShape& rShape_, bool sadx_)
 	{
 		ImGui::TextDisabled("Form %u is none of the four: edit its raw fields below, or pick one above.", rShape_.form);
 	}
-	changed |= ImGui::DragFloat3("center", &rShape_.center.x, 0.1f);
+	changed |= ImGui::DragFloat3("center", &rShape_.center.x, 0.1f * GameWorldScale);
 	changed |= ImGui::DragInt3("angle", &rShape_.angle.x, 16.0f);
 	if(ImGui::TreeNode("Raw fields"))
 	{
 		changed |= ImGui::InputScalar("form", ImGuiDataType_U8, &rShape_.form);
-		changed |= ImGui::DragFloat("a", &rShape_.a, 0.1f);
-		changed |= ImGui::DragFloat("b", &rShape_.b, 0.1f);
-		changed |= ImGui::DragFloat("c", &rShape_.c, 0.1f);
-		changed |= ImGui::DragFloat("d", &rShape_.d, 0.1f);
+		changed |= ImGui::DragFloat("a", &rShape_.a, 0.1f * GameWorldScale);
+		changed |= ImGui::DragFloat("b", &rShape_.b, 0.1f * GameWorldScale);
+		changed |= ImGui::DragFloat("c", &rShape_.c, 0.1f * GameWorldScale);
+		changed |= ImGui::DragFloat("d", &rShape_.d, 0.1f * GameWorldScale);
 		changed |= ImGui::InputScalar("kind", ImGuiDataType_U8, &rShape_.kind);
 		changed |= ImGui::InputScalar("push", ImGuiDataType_U8, &rShape_.push);
 		changed |= ImGui::InputScalar("damage", ImGuiDataType_U8, &rShape_.damage);
@@ -1119,7 +1119,7 @@ void InspectorPanel::drawPhysics(PoolId entityId_)
 	Physics::PhysicsBody& rBody = Globals::Physics::bodies[getEntity(entityId_).physicsId];
 	ImGui::Text("Gravity: %.1f, %.1f, %.1f", Globals::Physics::gravity.x, Globals::Physics::gravity.y, Globals::Physics::gravity.z);
 	ImGui::DragFloat("Weight", &rBody.weight, 0.01f);
-	ImGui::DragFloat3("Velocity", &rBody.velocity.x, 0.5f);
+	ImGui::DragFloat3("Velocity", &rBody.velocity.x, 0.5f * GameWorldScale);
 	const Entity& rEntity = getEntity(entityId_);
 	ImGui::Text("Staging: %.2f, %.2f, %.2f", rEntity.stagingPosition.x, rEntity.stagingPosition.y, rEntity.stagingPosition.z);
 	ImGui::Text("Grounded: %s, normal %.2f, %.2f, %.2f", rBody.grounded ? "yes" : "no", rBody.groundNormal.x, rBody.groundNormal.y, rBody.groundNormal.z);
@@ -1614,7 +1614,7 @@ void InspectorPanel::drawCamera(PoolId entityId_)
 	ImGui::Checkbox("Enabled", &rCamera.enabled);
 
 	glm::vec3 position = rCamera.position;
-	if(ImGui::DragFloat3("Position", &position.x, 0.5f))
+	if(ImGui::DragFloat3("Position", &position.x, 0.5f * GameWorldScale))
 		getEntity(entityId_).setPosition(position);
 	ImGui::Text("Yaw %.1f  Pitch %.1f", rCamera.yaw, rCamera.pitch);
 	ImGui::SliderFloat("Speed (units/s)", &rCamera.speed, 1.0f, 5000.0f, "%.0f", ImGuiSliderFlags_Logarithmic);

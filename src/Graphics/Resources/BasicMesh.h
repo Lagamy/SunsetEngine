@@ -17,6 +17,7 @@ namespace Graphics
 /*
 boneIndices / boneWeights are a skinned vertex's up to 4 skin bones and their weights, for a shader that skins; zero for
 everything else, which ignores them.
+tangent is for a shader that reads a normal map: xyz points along the texture's u on the surface and w, 1 or -1, gives the bitangent as w * cross(normal, tangent), as in glTF. Zero for a vertex without one.
 */
 struct Vertex
 {
@@ -26,6 +27,7 @@ struct Vertex
 	glm::vec4 color;
 	glm::u8vec4 boneIndices{0};
 	glm::vec4 boneWeights{0.0f};
+	glm::vec4 tangent{0.0f};
 };
 
 /*

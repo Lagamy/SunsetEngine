@@ -17,7 +17,7 @@ skipped. Both functions throw std::runtime_error naming the file.
 namespace External
 {
 /*
-A model for the level's visual: one submesh per primitive, in VertexLayout::standard() (position, normal, uv, color; no skinning). A missing normal is the face normal of the triangles the vertex is in, a missing
+A model for the level's visual: one submesh per primitive, in VertexLayout::standard() (position, normal, uv, color; no skinning or tangents). A missing normal is the face normal of the triangles the vertex is in, a missing
 uv is (0,0), color is COLOR_0 times the material's baseColorFactor (white without). A submesh's texture is the name of the material's base colour texture, "" without one. uv is not flipped: glTF's v = 0 is the first
 row, as for the stored textures. textures gets the images the materials use (decoded to RGBA8, not uploaded) and textureNames their names, side by side; an image's name is its glTF name, else "<modelName>_<index>".
 The filter is linear unless the sampler's magFilter is nearest, the wrap repeat unless the sampler clamps or mirrors it (glTF's default is repeat).

@@ -50,9 +50,11 @@ set(EDITOR OFF CACHE BOOL "Build the editor / debug tools")
 add_library(SunsetEngine STATIC
 	src/Graphics/Renderer.cpp
 	src/Graphics/RenderTarget.cpp
+	src/Graphics/ScreenLayer.cpp
 	src/Graphics/GPU_API.cpp
 	src/Graphics/Resources/Shader.cpp
 	src/Graphics/Resources/Texture.cpp
+	src/Graphics/Resources/DDS.cpp
 	src/Graphics/Resources/BasicMesh.cpp
 	src/Graphics/Resources/ExternalModel.cpp
 	src/Graphics/Resources/VertexLayout.cpp
@@ -195,9 +197,9 @@ function(sunset_copy_file name target source destination)
 	add_dependencies(${name} ${target})
 endfunction()
 
-# sunset_copy_engine_assets(<executable target>): the engine's shaders (Default, GLTF and Sky) and those the parsers registered, to Assets/Shaders. The game copies its shaders into the same folder with sunset_copy_directory; make that target depend on CopyEngineShaders so they don't write at the same time.
+# sunset_copy_engine_assets(<executable target>): the engine's shaders (Default, GLTF, Screen and Sky) and those the parsers registered, to Assets/Shaders. The game copies its shaders into the same folder with sunset_copy_directory; make that target depend on CopyEngineShaders so they don't write at the same time.
 function(sunset_copy_engine_assets target)
-	set(shaderFolders Default GLTF Sky)
+	set(shaderFolders Default GLTF Screen Sky)
 	list(TRANSFORM shaderFolders PREPEND ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/Shaders/)
 	get_property(parserShaderFolders GLOBAL PROPERTY SUNSET_PARSER_SHADERS)
 	set(copyCommands)

@@ -22,7 +22,7 @@ namespace Loading
     PoolId loadLevelAlone(const std::string& name_);
 
     /*
-    The HubWorld's load (HubWorld.h): removes the levels the last load made beside its active one, then loads every level of HubWorld.json, each at its place (loadedAsHub true: loadLevel gives a level its place), and makes the HubWorld's own entities (HubWorld.json "entities"; both loads remove them first). The active level is the one named (empty = the first entry of HubWorld.json) and is returned. A level that fails is on stderr and skipped; the active one failing throws like loadLevel. A HubWorld with no levels and no name given loads empty (loadedAsHub true, no level; returns UninitializedPoolId). What the scripts' sf.loadHubWorld and the editor's Load HubWorld / Choose as active use.
+    The HubWorld's load (HubWorld.h): removes the levels the last load made beside its active one, then loads every level of HubWorld.json, each at its place (loadedAsHub true: loadLevel gives a level its place), and makes the HubWorld's own entities (HubWorld.json "entities") and the one that runs its script (HubWorld::script); both loads remove them first. The active level is the one named (empty = the first entry of HubWorld.json) and is returned. A level that fails is on stderr and skipped; the active one failing throws like loadLevel. A HubWorld with no levels and no name given loads empty (loadedAsHub true, no level; returns UninitializedPoolId). What the scripts' sf.loadHubWorld and the editor's Load HubWorld / Choose as active use.
     */
     PoolId loadHubWorld(const std::string& activeName_);
 
@@ -33,8 +33,10 @@ namespace Loading
     void resetLevel(PoolId levelId_);
 
 #ifdef EDITOR
-    /* Copies the live entities the HubWorld owns (HubWorld::entityIds) into HubWorld::entities, which HubWorld::write saves. */
+    /* Copies the live entities the HubWorld owns (HubWorld::entityIds) into HubWorld::entities, which HubWorld::write saves; nothing while the file's are not made (HubWorld::entitiesMade). The entries nothing could be made of stay (HubWorld::unmade). */
     void syncHubWorldEntities();
+    /* Takes HubWorld::script from the entity that runs it (nothing without that entity), which HubWorld::write saves. */
+    void syncHubWorldScript();
 
     /*
     Writes the prefab's Changed file (Assets/External/Prefabs/<prefab name>/Changed/prefab.json, and External/Prefabs/... of the source tree) from Prefab::changed, or removes it when that is empty. Called by the prefab edit functions (Prefab.h) after a Global edit.
@@ -44,7 +46,7 @@ namespace Loading
 
     /*
     Writes the level's edits into its file (Assets/Levels/<name>/<name>.json, and Levels/<name>/<name>.json of the source tree) under the file name given (a name other than the level's copies the level's whole folder to the new name first), copying the rest of the level's file as it is: an "edits" object with
-    "moved" (a level's own entity by index, its "position" and the "source" position the game's data gives) and "added" (an entity of "prefab" at "position"). loadLevel applies them after it has made the level's
+    "moved" (a level's own entity by index, its "position" and the "source" position the game's data gives, which an entity with EntityRecipe::copyable false gets none of) and "added" (an entity of "prefab" at "position"). loadLevel applies them after it has made the level's
     own entities; no edits removes the object. A file that already holds the same text is not written again; returns whether any file was written. Throws std::runtime_error if a file can't be read or written.
     */
     bool saveLevelEdits(PoolId levelId_, const std::string& fileName_);

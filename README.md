@@ -23,11 +23,15 @@ sunset_copy_directory(CopyScripts Game ${CMAKE_SOURCE_DIR}/Scripts Scripts)
 - `EDITOR`, `ENGINE_DEBUG` and the platform defines are public: game and engine are compiled with the same struct layouts. With `EDITOR`, `SF_SOURCE_DIR` is the top-level source folder (the game's), where the editor saves levels.
 - `sunset_copy_directory`, `sunset_copy_file` and `sunset_copy_engine_assets` (CMakeLists.txt) make the copy-to-`Assets/` targets.
 - `External/Collision/Remaps.json` (the game's, copied to `Assets/`) holds the remaps from a collision's raw values to behaviours: every object member is a section (`{"fallback": behaviour, "values": {"0x...": behaviour}}`), read by name (`BABehaviors::remap`). The game decides which section a level or an object's shapes use (`levelRemapSection` in `GameEntity.h`, its loaders); the engine's glTF levels use `levelRemapSection(GLTF_FILE)`.
-- `Shaders/` holds the engine's shaders (`Default`, `GLTF`, `Sky`); a parser brings its own, and the game's own go next to them in `Assets/Shaders`.
+- `Shaders/` holds the engine's shaders (`Default`, `GLTF`, `Screen`, `Sky`); a parser brings its own, and the game's own go next to them in `Assets/Shaders`. External prefabs and new glTF levels are drawn with the shader `gameShaderName(GLTF_FILE)` names: `GLTF`, or one of the game's that takes what `GLTF` takes (the standard vertex layout, the `model` uniform, `hasTexture` at location 1, the texture on unit 0).
+
+A piece that must be drawn after the solid ones, because it is see-through, is added to `Graphics::transparentDraws` (`Graphics/Renderer.h`) instead of being drawn: the renderer draws that list after a view's levels and entities, the farthest first.
+
+What is drawn flat over the screen (a HUD) is put into `Graphics::renderer.screenLayer` (`Graphics/ScreenLayer.h`): textured rectangles, each under the name of a slot, placed by a point of the window and sizes in window heights, and painted in their order after the cameras that render to the screen. An element stays until its slot is set again or removed, so whoever puts it there also removes it (with its level or its entity). The editor's camera view and render targets don't show them. The engine has no `sf` function for it: a game puts elements there from its C++.
 
 ## Parsers
 
-A parser is a format family, a folder in its game's `Parsers/`, built as a static library: its importers (bytes in, `std::runtime_error` out), the meshes and instances they feed, the resource key types, the graphics pools and getters and the shaders. The engine adds every folder in the game's `Parsers/`, and `sunset_link_parsers(Game)` links them.
+A parser is a format family, a folder in its game's `Parsers/`, built as a static library: its importers (bytes in, `std::runtime_error` out), the meshes and instances they feed, the resource key types, the graphics pools and getters and the shaders. The engine adds every folder in the game's `Parsers/`, and `sunset_link_parsers(Game)` links them. For DDS textures in DXT1, DXT3 or DXT5 they use the engine's `Graphics::decodeDDS` (`Graphics/Resources/DDS.h`).
 
 | Parser | Folder | Format |
 |---|---|---|
@@ -35,6 +39,7 @@ A parser is a format family, a folder in its game's `Parsers/`, built as a stati
 | `SunsetGameCube` | SonicSunset, `Parsers/GameCube` | GameCube disc images, rel modules and texture decoders; needed by the two below |
 | `SunsetSADX` | SonicSunset, `Parsers/SADX` | Sonic Adventure (DX) |
 | `SunsetSTH2005` | SonicSunset, `Parsers/STH2005` | Shadow the Hedgehog (2005) |
+| `SunsetTCS` | LSW: Artistic Edition, `Parsers/TCS` | LEGO Star Wars: The Complete Saga (PC) |
 
 A parser's `CMakeLists.txt`:
 
@@ -53,7 +58,7 @@ Headers (found by name; every game has its own):
 | Header | Holds |
 |---|---|
 | `GameKeys.h` | the resource key types the engine's structs mention |
-| `GameEntity.h` | `SourceEngineEnum` (must contain `GLTF_FILE`), `DefaultSourceEngine`, the game list (`GameSources`, `GameSourceCount`, `GameScriptFolders`), `gameShaderName`, `usesNinjaShapes`, `prefabGameName`, `prefabGameFolder`, `gameDiscMeshName`, `levelRemapSection`, `AnimationIntent` |
+| `GameEntity.h` | `SourceEngineEnum` (must contain `GLTF_FILE`), `DefaultSourceEngine`, the game list (`GameSources`, `GameSourceCount`, `GameScriptFolders`), `gameShaderName`, `GameWorldScale` (what the editor's lengths in world units are multiplied by: Inspector drag steps, spawn distance, the editor camera's speed and near plane), `usesNinjaShapes`, `prefabGameName`, `prefabGameFolder`, `gameDiscMeshName`, `levelRemapSection`, `AnimationIntent` |
 | `GamePrefab.h` | `PrefabKind` (must contain `External`), `DefaultPrefabKind`, the declarations of `buildGamePrefab`, `prepareThumbnailParams`, `restoreGameSpawnParams` |
 | `GamePlacement.h`, `GameShapes.h` | `PrefabPlacement`, the shape helpers (`GameShapes.h` also provides `Graphics::composeNinjaTransform` and the Ninja flags, by including the engine's `NinjaTransform.h` or a header that does) |
 | `GameAPI.h`, `GameGraphicsAPI.h`, `GameGraphicsGlobals.h`, `GameLevelLoader.h` | the game's declarations the engine's API, GPU and loader headers pull in (`GameAPI.h` also declares `drawGameDebugOptions`, the game's rows in the Debug window's Game tab; EDITOR only) |
