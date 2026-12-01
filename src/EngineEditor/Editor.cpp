@@ -1702,9 +1702,10 @@ void Editor::processInputs()
 	}
 	this->tabPressed = tabDown;
 
-	/* Escape stops the play and goes back to the editor (nothing in the editor itself). */
+	/* Shift + Escape stops the play and goes back to the editor (nothing in the editor itself). Escape alone is left to the game. */
 	bool escapeDown = glfwGetKey(pWindow, GLFW_KEY_ESCAPE) == GLFW_PRESS;
-	if(escapeDown && !this->escapePressed && !this->active) this->setPlaying(false);
+	bool shiftHeld = glfwGetKey(pWindow, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS || glfwGetKey(pWindow, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS;
+	if(escapeDown && shiftHeld && !this->escapePressed && !this->active) this->setPlaying(false);
 	this->escapePressed = escapeDown;
 
 	/* Home toggles the collision lines view (Graphics::CollisionView). */
